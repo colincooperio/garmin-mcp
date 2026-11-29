@@ -160,6 +160,28 @@ export function linearFit(xs: number[], ys: number[]): { a: number; b: number } 
 	return { a: my - b * mx, b };
 }
 
+/** The user's speed-for-HR line, fitted on `runs`: expected speed (m/s) for a run's HR. */
+export function expectedSpeed(runs: RunPoint[]): (r: RunPoint) => number {
+	const fit = linearFit(
+		runs.map((r) => r.hr),
+		runs.map((r) => r.speed),
+	);
+	return (r) => fit.a + fit.b * r.hr;
+}
+
+/**
+ * Seconds per unit slower (+) or faster (-) than the line fitted on `runs`
+ * predicts for each run's HR. Also used by analyze_cycle_impact.
+ */
+export function paceVsExpected(runs: RunPoint[], unit: Unit): (r: RunPoint) => number {
+	const expected = expectedSpeed(runs);
+	const unitM = unit === "km" ? KM : MILE;
+	return (r) => {
+		const e = expected(r);
+		return e > 0 ? (r.secPerMetre - 1 / e) * unitM : 0;
+	};
+}
+
 function strength(r: number): string {
 	const a = Math.abs(r);
 	return a < 0.5 ? "a moderate" : "a strong";
@@ -187,18 +209,10 @@ export function compareByMeasure(runs: RunPoint[], measure: Measure, unit: Unit)
 	}
 
 	// The user's speed-for-HR line, from every comparable run in the range.
-	const fit = linearFit(
-		runs.map((r) => r.hr),
-		runs.map((r) => r.speed),
-	);
-	const expected = (r: RunPoint) => fit.a + fit.b * r.hr;
+	const expected = expectedSpeed(runs);
 	const unitM = unit === "km" ? KM : MILE;
 	const per = unit === "km" ? "km" : "mi";
-	/** Seconds per unit slower (+) or faster (-) than expected for this run's HR. */
-	const paceResidual = (r: RunPoint) => {
-		const e = expected(r);
-		return e > 0 ? (r.secPerMetre - 1 / e) * unitM : 0;
-	};
+	const paceResidual = paceVsExpected(runs, unit);
 
 	const worst = sorted.slice(0, third);
 	const best = sorted.slice(-third);

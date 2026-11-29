@@ -13,6 +13,20 @@ import {
 	stripNoise,
 } from "./compact.ts";
 import { GarminApiError, type GarminClient } from "./garmin.ts";
+import {
+	analyzeCycles,
+	CYCLE_FETCH_CONCURRENCY,
+	CYCLE_REQUEST_BUDGET,
+	DEFAULT_FACTORS,
+	FACTORS,
+	fitToBudget,
+	needsDaily,
+	noCycleResult,
+	parseDayView,
+	REQUEST_CHUNK_DAYS,
+	requestCost,
+	sampleDates,
+} from "./cycle.ts";
 import { CAVEAT, compareByMeasure, MEASURES, pairRuns, sourcesFor } from "./recovery.ts";
 import { type LoadLimits, loadMany, PB_DISTANCES, personalBests, PREDICTION_WINDOW_DAYS, racePredictions } from "./records.ts";
 import { PERIODS, type Period, resolvePeriod, todayIn } from "./periods.ts";
@@ -182,6 +196,8 @@ export interface ToolOptions {
 	update?: UpdateHook;
 	/** Weekly, monthly and first-install pings, checked on each tool call. */
 	usage?: UsageHook;
+	/** analyze_cycle_impact: Garmin data requests per call (see cycle.ts). Default 45. */
+	cycleRequestBudget?: number;
 }
 
 /**
@@ -296,10 +312,12 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 		g: GarminClient,
 		params: Record<string, string | number | undefined>,
 		cap = MAX_SUMMARY_ACTIVITIES,
-		opts?: { cacheTtl?: number },
+		opts?: { cacheTtl?: number; morePages?: () => boolean },
 	) => {
 		const list: Record<string, unknown>[] = [];
 		for (let start = 0; start < cap; start += ACTIVITY_PAGE) {
+			// A caller with a request budget can stop before a further page.
+			if (start > 0 && opts?.morePages && !opts.morePages()) return { list, capped: true };
 			const page = await searchPage(g, { ...params, start, limit: ACTIVITY_PAGE }, opts);
 			if (!Array.isArray(page)) break;
 			list.push(...page.filter(isObj));
@@ -1005,6 +1023,121 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 					caveat: CAVEAT,
 					unavailable: unavailable.length ? unavailable : undefined,
 				};
+			}),
+	);
+
+	server.registerTool(
+		"analyze_cycle_impact",
+		{
+			title: "Menstrual cycle vs wellness and training",
+			description:
+				"How does the user's menstrual cycle relate to their sleep, HRV, resting HR, stress, Body Battery, training or performance? One call: finds each cycle from Garmin's cycle tracking, " +
+				"puts every day in a phase (menstrual, follicular, ovulatory = Garmin's fertile window, luteal), and for each factor returns per-phase mean, median and day count against the user's own overall average. " +
+				"consistency says in how many complete cycles luteal was higher or lower than follicular (the main signal of a real pattern); confidence is low under 3 cycles or 5 days in a phase, moderate for 3-5 cycles, good for 6+. " +
+				"Factors: hrv, resting_hr, sleep, stress, body_battery, activities (sessions, minutes, training load, steps per day), performance (pace at the same heart rate, as analyze_recovery_impact). " +
+				"Set factors to what the question asks about. Returns quickly with a note when no cycle data is found (cycle tracking must be on in Garmin Connect). Patterns only, never medical advice. " +
+				`Defaults to the last 180 days; range up to ${MAX_SUMMARY_RANGE_DAYS} days, but a long range with many factors may be shortened from the oldest end to stay within the request limit (a note says so). detail='full' adds the per-day table.`,
+			inputSchema: z.object({
+				period,
+				start_date: isoDate.optional().describe("First day, YYYY-MM-DD, inclusive. Defaults to 180 days ago."),
+				end_date: isoDate.optional().describe("Last day, YYYY-MM-DD, inclusive. Defaults to today."),
+				factors: z
+					.array(z.enum(FACTORS))
+					.min(1)
+					.default(DEFAULT_FACTORS)
+					.describe("What to compare across phases. Defaults to all except performance. Pick only what's asked for a faster answer."),
+				activity_type: z
+					.string()
+					.regex(/^[a-z_]+$/)
+					.default("running")
+					.describe("For performance: parent type key, e.g. running, cycling, walking."),
+				detail: detailParam,
+			}),
+			annotations: { ...READ_ONLY, title: "Menstrual cycle vs wellness and training" },
+		},
+		(args) =>
+			run(async () => {
+				const [requestedStart, e] =
+					args.period || args.start_date
+						? await resolveDates(args, MAX_SUMMARY_RANGE_DAYS, { openEnd: true })
+						: resolvePeriod("last_180_days", await userToday());
+				// One request budget for the whole call, planned before anything is fetched:
+				// if the range wouldn't fit, it's shortened from the oldest end, so the call never stops partway.
+				const budget = Math.max(1, Math.floor(options.cycleRequestBudget ?? CYCLE_REQUEST_BUDGET));
+				const s = fitToBudget(requestedStart, e, args.factors, budget);
+				const shortened = s !== requestedStart ? requestedStart : undefined;
+				// Whatever the plan leaves over pays for extra activity-list pages, one at a time.
+				let spare = budget - requestCost(s, e, args.factors);
+				const morePages = () => (spare > 0 ? (spare--, true) : false);
+				const g = garmin();
+				const unavailable: string[] = [];
+
+				// 1. Cycle starts, from Garmin's day view sampled every 7 days.
+				const dates = sampleDates(s, e);
+				const probed = await mapLimit(dates, CYCLE_FETCH_CONCURRENCY, async (d) => {
+					try {
+						const v = await g.get(`/periodichealth-service/menstrualcycle/dayview/${d}`, { reducedResponse: "true" });
+						return { ok: true as const, sample: parseDayView(d, v) };
+					} catch (err) {
+						// No tracking on that day comes back as 404: no data, not a failure.
+						if (err instanceof GarminApiError && err.status === 404) return { ok: true as const, sample: undefined };
+						return { ok: false as const, err, date: d };
+					}
+				});
+				const failedDates = probed.flatMap((p) => (p.ok ? [] : [p.date]));
+				if (failedDates.length === probed.length) throw (probed[0] as { err: unknown }).err;
+				if (failedDates.length) {
+					const first = probed.find((p) => !p.ok) as { err: unknown };
+					unavailable.push(`menstrual cycle on ${failedDates.length} of ${dates.length} sampled days (${failedDates.slice(0, 3).join(", ")}${failedDates.length > 3 ? ", ..." : ""}): ${errorText(first.err)}`);
+				}
+				const samples = probed.flatMap((p) => (p.ok && p.sample ? [p.sample] : []));
+				// Nothing to group by: answer now rather than fetch every wellness series.
+				if (!samples.some((x) => x.startDate)) return noCycleResult(s, e, dates.length, unavailable, shortened);
+
+				// 2. Then only the wellness and activity data the chosen factors need.
+				const want = new Set(args.factors);
+				const source = async (name: string, needed: boolean, path: (s: string, e: string) => Req, chunk: number) => {
+					if (!needed) return undefined;
+					const r = await settle(name, fetchRange(path, s, e, chunk), unavailable);
+					for (const f of r?.failed ?? []) unavailable.push(`${name} ${f}`);
+					return r?.data;
+				};
+				let activitiesCapped = false;
+				const activityList = async (label: string, filters: Filters) => {
+					const parts = await mapLimit(splitRange(s, e, REQUEST_CHUNK_DAYS.activities), FETCH_CONCURRENCY, ([cs, ce]) =>
+						settle(
+							`${label} ${cs}..${ce}`,
+							fetchActivities(g, filterParams({ ...filters, start_date: cs, end_date: ce }), MAX_SUMMARY_ACTIVITIES, { morePages }),
+							unavailable,
+						),
+					);
+					if (parts.some((p) => p?.capped)) activitiesCapped = true;
+					return parts.every((p) => p === undefined) ? undefined : parts.flatMap((p) => p?.list ?? []);
+				};
+				const [daily, sleep, hrv, activities, perf] = await Promise.all([
+					source("daily", needsDaily(want), DAILY, REQUEST_CHUNK_DAYS.daily),
+					source("sleep", want.has("sleep"), SLEEP, REQUEST_CHUNK_DAYS.sleep),
+					source("hrv", want.has("hrv"), HRV, REQUEST_CHUNK_DAYS.hrv),
+					want.has("activities") ? activityList("activities", {}) : undefined,
+					want.has("performance") ? activityList(args.activity_type, { activity_type: args.activity_type }) : undefined,
+				]);
+				const rows = joinByDate(dailySummaryRows(daily), Array.isArray(sleep) ? sleep.filter(isObj) : [], hrvRows(hrv));
+				return analyzeCycles({
+					start: s,
+					end: e,
+					samples,
+					samplesChecked: dates.length,
+					factors: args.factors,
+					rows,
+					activities,
+					runs: perf ? pairRuns(perf, []).runs : undefined,
+					activityType: args.activity_type,
+					unit: want.has("performance") ? await unitFor() : "km",
+					detail: args.detail,
+					unavailable,
+					requestedStart: shortened,
+					activitiesCapped,
+				});
 			}),
 	);
 

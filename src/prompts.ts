@@ -105,6 +105,26 @@ export const PROMPTS: PromptDef[] = [
 			"Say what went up, held or dropped in max weight, volume and top set, treat estimated 1RM as an estimate, and don't read anything into sessions with nothing recorded. " +
 			"If set_detail_complete is false, say the top sets are partial. Keep it short.",
 	},
+	{
+		name: "cycle_insights",
+		title: "How does my cycle affect me?",
+		description: "How sleep, HRV, resting HR, stress, Body Battery or training change across your menstrual cycle phases, and how consistent the pattern is.",
+		arguments: [
+			{
+				name: "factor",
+				description: "What to look at: sleep, hrv, resting_hr, stress, body_battery, activities or performance, or 'all'.",
+			},
+			PERIOD_ARG,
+		],
+		template:
+			"How does my menstrual cycle affect me? Factor: ${arguments.factor}. Period: ${arguments.period}. " +
+			`${PERIOD_RULE} Use last_180_days if no period is given; cycle patterns need at least 3 cycles. ` +
+			"Call analyze_cycle_impact once, with factors set to that factor (sleep, hrv, resting_hr, stress, body_battery, activities or performance), or no factors if it is 'all'. " +
+			"Give a short summary of my own patterns by phase (menstrual, follicular, ovulatory, luteal). " +
+			"Use the consistency field to say which differences held up across most cycles and which look like noise, and say the confidence level in plain words. " +
+			"Then one practical suggestion per phase, e.g. treating a luteal dip in HRV as expected rather than a red flag. " +
+			"If no cycle data was found, say cycle tracking needs to be on in Garmin Connect. Describe patterns only: no medical claims or diagnoses.",
+	},
 ];
 
 /**

@@ -7,7 +7,7 @@ import { registerGarminPrompts } from "./prompts.ts";
 import { registerGarminTools, type ToolOptions } from "./tools.ts";
 
 /** Reported to clients as serverInfo.version. Must match package.json (test/version.test.ts). */
-export const SERVER_VERSION = "1.5.0";
+export const SERVER_VERSION = "1.6.0";
 
 const INSTRUCTIONS =
 	"Read-only access to the user's own Garmin Connect data. Dates are the user's local calendar dates (YYYY-MM-DD). " +
@@ -19,6 +19,7 @@ const INSTRUCTIONS =
 	"weekday patterns -> group_by 'weekday'; " +
 	"specific workouts, longest or fastest -> search_activities (sort_by), then get_activity for one or compare_activities for 2-5; " +
 	"whether sleep, HRV or Body Battery relate to how the user performs -> analyze_recovery_impact (defaults to running; pass activity_type for another sport, e.g. cycling); " +
+	"how does my cycle / period affect my sleep, HRV, resting HR, stress, energy, training or performance -> analyze_cycle_impact (set factors to what's asked; energy is body_battery); one day's cycle tracking -> get_menstrual_cycle; " +
 	"personal bests / PRs across activities ('my 5k PB', 'fastest half this year') or race time estimates -> get_personal_bests (defaults to running; pass activity_type for another, e.g. walking or hiking); " +
 	"per-km or per-mile splits, laps or interval reps, fastest 1 km/5 km/10 km within a run, time in HR zones, HR drift, or power ('my 20 min power', NP, TSS) for one activity -> get_activity_analysis (get_activity's splitSummaries are only warm-up/active/cool-down totals, not km splits); " +
 	"'am I getting stronger', 'is my bench going up', 'top set over the last 8 weeks' or how a lift has changed -> get_strength_progress (detail 'sets' for top sets and estimated 1RM); " +

@@ -2,7 +2,7 @@
 	"manifest_version": "0.3",
 	"name": "garmin-mcp",
 	"display_name": "Garmin MCP",
-	"version": "1.5.0",
+	"version": "1.6.0",
 	"description": "Ask Claude about your Garmin training, sleep and recovery. Uses Garmin's official Personal API: no password, read-only.",
 	"long_description": "Ask Claude about your training, sleep and recovery, using your own Garmin data. It gives Claude read-only access to your Garmin Connect data through Garmin's official Personal API, using an API key you can revoke at any time instead of your Garmin password, and data goes straight from Garmin to your computer. To get a key, open Garmin Connect > Settings > Personal API Token and create one. Not affiliated with or endorsed by Garmin; \"Garmin\" and \"Garmin Connect\" are trademarks of Garmin Ltd. or its subsidiaries.",
 	"author": {
@@ -71,6 +71,7 @@
 		{ "name": "get_activity_workouts", "description": "The planned workout linked to one recorded activity, if any." },
 		{ "name": "get_personal_bests", "description": "Fastest 1 km to marathon across your activities, with the next two best efforts and Riegel race estimates; computed from your activity files, not Garmin's official records." },
 		{ "name": "analyze_recovery_impact", "description": "Whether sleep, HRV or Body Battery relate to how you run: runs after your best third of nights vs your worst third, compared at the same heart rate." },
+		{ "name": "analyze_cycle_impact", "description": "How sleep, HRV, resting HR, stress, Body Battery and training differ across your menstrual cycle phases, and how consistent that is from cycle to cycle." },
 		{ "name": "get_activity_analysis", "description": "Per-km or per-mile splits, the watch's laps / workout reps, best efforts, time in HR zones, first-vs-second-half drift and power for one recorded activity, computed from Garmin's original FIT file." },
 		{ "name": "get_strength_progress", "description": "Strength progress per exercise: sets, reps, max weight and volume per session, the trend, and optionally top sets and estimated 1RM." },
 		{ "name": "get_nutrition", "description": "Food log for one day: nutrition goals, calories and nutrients consumed, and per-meal breakdown." },
@@ -111,6 +112,12 @@
 			"description": "How one lift, or all of them, has changed over the last 8 weeks: weight, volume, top sets.",
 			"arguments": ["exercise"],
 			"text": "Review my strength training over the last 8 weeks. Exercise: ${arguments.exercise}. Call get_strength_progress once with detail 'sets', with exercise set to that name, or no exercise if it is 'all'. Say what went up, held or dropped in max weight, volume and top set, treat estimated 1RM as an estimate, and don't read anything into sessions with nothing recorded. If set_detail_complete is false, say the top sets are partial. Keep it short."
+		},
+		{
+			"name": "cycle_insights",
+			"description": "How sleep, HRV, resting HR, stress, Body Battery or training change across your menstrual cycle phases, and how consistent the pattern is.",
+			"arguments": ["factor", "period"],
+			"text": "How does my menstrual cycle affect me? Factor: ${arguments.factor}. Period: ${arguments.period}. Use the closest named period (last_7_days, last_28_days, last_30_days, last_90_days, last_180_days, last_365_days, this_week, last_week, this_month, last_month, this_year, last_year), or start_date/end_date if none fits. Use last_180_days if no period is given; cycle patterns need at least 3 cycles. Call analyze_cycle_impact once, with factors set to that factor (sleep, hrv, resting_hr, stress, body_battery, activities or performance), or no factors if it is 'all'. Give a short summary of my own patterns by phase (menstrual, follicular, ovulatory, luteal). Use the consistency field to say which differences held up across most cycles and which look like noise, and say the confidence level in plain words. Then one practical suggestion per phase, e.g. treating a luteal dip in HRV as expected rather than a red flag. If no cycle data was found, say cycle tracking needs to be on in Garmin Connect. Describe patterns only: no medical claims or diagnoses."
 		}
 	],
 	"keywords": [
