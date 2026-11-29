@@ -2,8 +2,9 @@
 // answers and an in-memory file store: no wrangler, git, npm or network.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { dirname, join } from "node:path";
 import { PassThrough, Writable } from "node:stream";
-import { askValid, DEPLOYED, deployedLine, describeFailure, makeIO, missingSettings, readDeployedVersion, readKvId, readValue } from "../scripts/lib.mjs";
+import { askValid, commandFor, DEPLOYED, deployedLine, describeFailure, makeIO, makeRunner, missingSettings, quoteForCmd, readDeployedVersion, readKvId, readValue } from "../scripts/lib.mjs";
 import { runSetup } from "../scripts/setup.mjs";
 import { NEW_REMOTE, runUpdate } from "../scripts/update.mjs";
 import { readText } from "./platform.ts";
@@ -670,6 +671,70 @@ describe("npm run update", () => {
 		const w = updateWorld({ "npm run check": { code: 1 } });
 		await assert.rejects(runUpdate({ run: w.run, io: io([]), files: w.files }), (err: any) => err.step === "tests" && /Nothing was deployed/.test(err.message));
 		assert.ok(!w.calls.some((c) => c.args.includes("deploy")));
+	});
+});
+
+describe("starting commands (no shell, so no DEP0190 on Node 24)", () => {
+	const nodeDir = join("C:", "Program Files", "nodejs");
+	const execPath = join(nodeDir, "node.exe");
+	const bundled = (name: string) => join(nodeDir, "node_modules", "npm", "bin", name);
+	const win = (files: string[], vars: Record<string, string> = {}) => ({
+		platform: "win32",
+		execPath,
+		vars,
+		exists: (p: string) => files.includes(p),
+	});
+
+	it("runs commands directly, without a shell, off Windows", () => {
+		for (const cmd of ["npm", "npx", "git"]) {
+			assert.deepEqual(commandFor(cmd, ["a", "b c"], { platform: "darwin" }), { file: cmd, args: ["a", "b c"], shell: false });
+		}
+	});
+
+	it("runs git directly on Windows: it's a real executable", () => {
+		assert.deepEqual(commandFor("git", ["rev-parse", "HEAD"], win([])), { file: "git", args: ["rev-parse", "HEAD"], shell: false });
+	});
+
+	it("runs npm and npx on Windows as their JavaScript under Node, with no shell", () => {
+		const files = [bundled("npm-cli.js"), bundled("npx-cli.js")];
+		assert.deepEqual(commandFor("npm", ["run", "check"], win(files)), { file: execPath, args: [bundled("npm-cli.js"), "run", "check"], shell: false });
+		assert.deepEqual(commandFor("npx", ["--no", "--", "wrangler", "login"], win(files)), {
+			file: execPath,
+			args: [bundled("npx-cli.js"), "--no", "--", "wrangler", "login"],
+			shell: false,
+		});
+	});
+
+	it("prefers the npm running the script over the one bundled with Node", () => {
+		const own = join("D:", "tools", "npm", "bin", "npm-cli.js");
+		const ownNpx = join(dirname(own), "npx-cli.js");
+		const how = commandFor("npx", ["wrangler"], win([ownNpx, bundled("npx-cli.js")], { npm_execpath: own }));
+		assert.deepEqual(how.args, [ownNpx, "wrangler"]);
+		// Started by pnpm or yarn instead: use Node's own npm.
+		const other = commandFor("npm", ["ci"], win([bundled("npm-cli.js")], { npm_execpath: join("D:", "pnpm.cjs") }));
+		assert.deepEqual(other.args, [bundled("npm-cli.js"), "ci"]);
+	});
+
+	it("falls back to the shell with one quoted command line, never an argument array", () => {
+		const how = commandFor("npx", ["--no", "--", "wrangler", "kv namespace", 'say "hi"', "a&b", ""], win([]));
+		assert.equal(how.shell, true);
+		assert.deepEqual(how.args, []);
+		assert.equal(how.file, 'npx --no -- wrangler "kv namespace" "say ""hi""" "a&b" ""');
+	});
+
+	it("quotes only what cmd.exe needs quoted", () => {
+		assert.equal(quoteForCmd("--ff-only"), "--ff-only");
+		assert.equal(quoteForCmd("upstream/main"), "upstream/main");
+		assert.equal(quoteForCmd("C:\\My Repo"), '"C:\\My Repo"');
+		assert.equal(quoteForCmd("50%"), '"50%"');
+	});
+
+	it("really runs npm through the runner, with no deprecation warning", async () => {
+		const run = makeRunner(process.cwd());
+		const r = await run("npm", ["--version"]);
+		assert.equal(r.code, 0, r.stderr);
+		assert.match(r.stdout.trim(), /^\d+\.\d+\.\d+/);
+		assert.doesNotMatch(r.stderr, /DEP0190/);
 	});
 });
 

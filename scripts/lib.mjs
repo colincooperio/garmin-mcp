@@ -4,7 +4,7 @@
 // with fakes (test/setup.test.ts).
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Writable } from "node:stream";
 
@@ -40,10 +40,10 @@ export function describeFailure(err) {
 export function makeRunner(cwd) {
 	return (cmd, args, opts = {}) =>
 		new Promise((resolve) => {
-			const child = spawn(cmd, args, {
+			const how = commandFor(cmd, args);
+			const child = spawn(how.file, how.args, {
 				cwd,
-				// npm and npx are .cmd scripts on Windows.
-				shell: process.platform === "win32",
+				shell: how.shell,
 				stdio: opts.inherit ? "inherit" : ["pipe", "pipe", "pipe"],
 				env: { ...process.env, ...opts.env },
 			});
@@ -55,6 +55,39 @@ export function makeRunner(cwd) {
 			child.on("error", (err) => resolve({ code: 127, stdout, stderr: stderr + String(err.message) }));
 			child.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
 		});
+}
+
+/**
+ * How to start `cmd args` without a shell where possible. On Windows, npm and
+ * npx are .cmd scripts that can't be started directly, so run their
+ * JavaScript (npm-cli.js / npx-cli.js) with Node instead. Everything else
+ * (git) is a real executable. Only if npm's scripts can't be found does it
+ * fall back to the shell, and then as one quoted command line: Node 24
+ * deprecates (DEP0190) an argument array with shell: true, because it joins
+ * the arguments unquoted.
+ */
+export function commandFor(cmd, args, env = {}) {
+	const { platform = process.platform, execPath = process.execPath, vars = process.env, exists = existsSync } = env;
+	if (platform !== "win32" || (cmd !== "npm" && cmd !== "npx")) return { file: cmd, args, shell: false };
+	const cli = npmScript(cmd, execPath, vars, exists);
+	if (cli) return { file: execPath, args: [cli, ...args], shell: false };
+	return { file: [cmd, ...args].map(quoteForCmd).join(" "), args: [], shell: true };
+}
+
+/** npm-cli.js or npx-cli.js: beside the npm running this script, else the copy that ships with Node. */
+function npmScript(cmd, execPath, vars, exists) {
+	const name = `${cmd}-cli.js`;
+	const running = vars.npm_execpath;
+	const candidates = [
+		...(running && basename(running) === "npm-cli.js" ? [join(dirname(running), name)] : []),
+		join(dirname(execPath), "node_modules", "npm", "bin", name),
+	];
+	return candidates.find((p) => exists(p));
+}
+
+/** One argument for a cmd.exe command line: quoted when it has spaces or cmd's special characters. */
+export function quoteForCmd(arg) {
+	return arg !== "" && !/[\s"&|<>^%!()]/.test(arg) ? arg : `"${arg.replaceAll('"', '""')}"`;
 }
 
 /** A stream that discards everything: hidden input is "echoed" here. */

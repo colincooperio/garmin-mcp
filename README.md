@@ -39,16 +39,18 @@ Either way, you get:
 Ask things like:
 
 - _"Am I ready to train hard today?"_
+- _"Give me my km splits for Sunday's race. Did I negative split?"_
+- _"What are my 5k and 10k PBs this year, and what could I run a half in?"_
+- _"Am I building up too fast?"_
+- _"Does a bad night's sleep slow my running?"_
 - _"Which day of the week do I sleep worst?"_
 - _"How have my resting heart rate and HRV changed since May?"_
 - _"How stressed was I this month compared with last?"_
 - _"How much did I train each month this year, by sport?"_
-- _"Am I building up too fast?"_
 - _"What was my best 20-minute power on Sunday's ride?"_
-- _"Is my bench press going up?"_
+- _"Is my bench press going up?"_ or _"How has my deadlift top set changed over the last 8 weeks?"_
+- _"How does my menstrual cycle affect my sleep and HRV?"_
 - _"How far have I swum since January?"_
-- _"Give me my km splits for Sunday's race. Did I negative split?"_
-- _"What are my 5k and 10k PBs this year, and what could I run a half in?"_
 - _"Compare my last two long hikes."_
 
 Ask in any language: Claude answers in yours.
@@ -79,7 +81,7 @@ what 10k time recent runs point to.
 | Garmin key stored only on your computer                 |  ✅   |       |
 | Nothing listening on the network                        |  ✅   |       |
 | Free to run                                             |  ✅   |  ✅   |
-| All 29 tools and 6 prompts                              |  ✅   |  ✅   |
+| All 30 tools and 7 prompts                              |  ✅   |  ✅   |
 
 ### Still deciding?
 
@@ -456,9 +458,12 @@ heart rate. This server does the heavy lifting itself:
   - _Strength:_ progress per exercise, top sets and estimated 1RM.
   - _Running:_ personal bests with race time estimates, and how sleep, HRV and
     Body Battery relate to how you run.
+  - _Menstrual cycle:_ how sleep, HRV, resting HR, stress, Body Battery and
+    training differ by cycle phase, and whether that holds cycle after cycle.
 - **Prompt templates** for apps that support MCP prompts (such as Claude's
   connector menu): _Am I ready to train today?_, _Sleep report_, _Training
-  review_, _Weekly check-in_, _Compare recent sessions_, _Strength review_.
+  review_, _Weekly check-in_, _Compare recent sessions_, _Strength review_,
+  _How does my cycle affect me?_.
 
 ## Tools
 
@@ -495,6 +500,7 @@ These answer common questions in one call with a small response:
 | `get_activity_analysis` | One activity from its original FIT file, with what fits its sport: time in HR zones as the watch recorded it, the watch's laps and workout reps, per-km or per-mile splits, best efforts (1 km to marathon), first- vs second-half drift, and power (average, normalized, best 5 s to 60 min; for rides, IF and TSS if you give your FTP) |
 | `get_personal_bests`    | Running by default: your fastest 1 km, 1 mile, 5 km, 10 km, half and marathon across many activities, with the next two best, plus race time estimates (Riegel). Computed from your activity files, not Garmin's official records |
 | `get_strength_progress` | "Is my bench going up?": sets, reps, max weight and volume per exercise and session, with the trend; optionally each session's sets, top set and estimated 1RM. See [Strength training](#strength-training) |
+| `analyze_cycle_impact`  | "How does my cycle affect my sleep / HRV / training?": each factor by cycle phase against your own average, how consistent that is across cycles, and a confidence level. See [Menstrual cycle](#how-does-my-menstrual-cycle-affect-my-sleep-recovery-or-training) |
 | `analyze_recovery_impact` | Running by default: whether sleep, HRV or Body Battery relate to how you run: runs after your best third of nights against your worst third, compared at the same heart rate (against your own speed-for-HR line), with each group's HR, a correlation, and an honest "not enough data" |
 
 ### Detail
@@ -543,6 +549,9 @@ the first period's ratio is real.
 
 ### Strength training
 
+Ask, for example, _"Is my bench press going up?"_, _"What's my estimated 1RM
+on squats?"_ or _"How has my training volume changed over the last 8 weeks?"_
+
 Log reps and weight on the watch, or add them to the activity in Garmin Connect
 afterwards. Use a Connect workout, or on watches that support it, choose the
 exercise when you finish a set: without one, sets often have no name and are
@@ -588,6 +597,40 @@ line each group was: the difference in s/km at the same heart rate. It
 reports each group's average heart rate, warns when they differ by more than
 about 8 bpm, needs about 8 runs per group, and only calls a relationship
 meaningful from a correlation of 0.3. It's still correlation, not proof.
+
+### How does my menstrual cycle affect my sleep, recovery or training?
+
+Ask, for example:
+
+- _"How does my cycle affect my HRV and resting heart rate?"_
+- _"Do I sleep worse before my period?"_
+- _"Does my running change across my cycle?"_
+
+`analyze_cycle_impact` answers in one call. It finds each cycle from Garmin's
+cycle tracking and puts each day in a phase: menstrual, follicular, ovulatory
+(Garmin's fertile window, or an estimate when Garmin gives none) or luteal.
+Then for each factor you ask about (HRV, resting HR, sleep, stress, Body
+Battery, activities, or pace at the same heart rate) it returns:
+
+- the mean, median and number of days in each phase, and how far each is from
+  your own overall average;
+- **consistency**: in how many cycles the luteal phase was higher or lower than
+  the follicular phase, e.g. _"HRV lower in luteal in 5 of 6 cycles"_. This is
+  what separates a real pattern from noise;
+- a **confidence** level, and notes on anything that weakens the answer
+  (estimated ovulation, irregular cycles, an unfinished current cycle).
+
+It needs cycle tracking turned on in Garmin Connect, and **at least 3 complete
+cycles** to say anything with confidence. 6 or more is better, so it looks at
+the last 180 days by default (up to a year). With fewer than 3 cycles the
+confidence is low and the tool says so. A flat pattern is normal, for example
+on hormonal contraception. The tool describes patterns in your own data and
+makes no medical claims.
+
+Like every tool here it's read-only. Your cycle data is read from Garmin
+when you ask and goes nowhere except the answer. The server never logs it and
+stores nothing new; the only caching is the usual cache of past days'
+Garmin responses (see [Security model](#security-model)).
 
 ## Looking after it
 
