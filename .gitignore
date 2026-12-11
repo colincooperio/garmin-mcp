@@ -15,3 +15,6 @@ dist/
 # Claude Desktop extension build output (`npm run build:mcpb`).
 mcpb/server/
 *.mcpb
+
+# Throwaway fixture capture script (2.0.0 prep).
+scripts/capture.mjs

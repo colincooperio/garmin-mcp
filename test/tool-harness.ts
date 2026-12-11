@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { InMemoryTransport } from "@modelcontextprotocol/server";
 import { _resetCachesForTests, GarminClient, type KVLike } from "../src/garmin.ts";
 import { MemoryKV } from "../src/memory-kv.ts";
 import { createGarminServer } from "../src/server.ts";
 import type { ToolOptions } from "../src/tools.ts";
+
+/** Garmin's real activity type list (GET /activity-service/activity/activityTypes/simple). */
+export const activityTypesFixture: unknown = JSON.parse(readFileSync(new URL("./fixtures/activity-types.json", import.meta.url), "utf8"));
 
 /**
  * Calls one tool on an in-process server whose Garmin is faked at the fetch

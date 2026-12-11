@@ -1,6 +1,17 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { activityTypeParams, compactActivity, explainTypeError, type LeadIn, loadTimeline, summarizeActivities, trainingLoadRatio } from "./activities.ts";
+import {
+	type ActivityTypes,
+	activityTypeParams,
+	compactActivity,
+	explainTypeError,
+	FALLBACK_ACTIVITY_TYPES,
+	type LeadIn,
+	loadActivityTypes,
+	loadTimeline,
+	summarizeActivities,
+	trainingLoadRatio,
+} from "./activities.ts";
 import { BEST_EFFORTS, formatAnalysis, type HrZones, loadAnalysis, type PowerContext, SECTIONS, type Unit, zonesFromApi } from "./analysis.ts";
 import {
 	compactActivityDetail,
@@ -230,6 +241,17 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 			.get(SETTINGS, undefined, { cacheTtl: 86_400 })
 			.then((v): Record<string, unknown> => (isObj(v) ? v : {}))
 			.catch((): Record<string, unknown> => ({})));
+	// Garmin's activity type keys, loaded only when a search filters by type.
+	// A fallback (the call failed) isn't kept, so the next search tries again.
+	let typesPromise: Promise<ActivityTypes> | undefined;
+	const activityTypes = () =>
+		(typesPromise ??= loadActivityTypes(garmin()).then((t) => {
+			if (t.source === "fallback") typesPromise = undefined;
+			return t;
+		}));
+	/** The type list to check a filter against; no call when it has no type. */
+	const typesFor = (f: { activity_type?: string; activity_subtype?: string }) =>
+		f.activity_type !== undefined || f.activity_subtype !== undefined ? activityTypes() : Promise.resolve(FALLBACK_ACTIVITY_TYPES);
 	/** The user's Garmin profile time zone (IANA), for dates and local times. */
 	const userTimeZone = async () => {
 		const tz = (await settings()).timeZone;
@@ -303,8 +325,9 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 		params: Record<string, string | number | undefined>,
 		opts?: { cacheTtl?: number },
 	): Promise<unknown> =>
-		g.get(ACTIVITY_LIST, params, opts).catch((err) => {
-			throw explainTypeError(err, params);
+		g.get(ACTIVITY_LIST, params, opts).catch(async (err) => {
+			const typed = params.activityType !== undefined || params.activitySubType !== undefined;
+			throw explainTypeError(err, params, typed ? await activityTypes() : undefined);
 		});
 
 	/** Pages through the activity list until a short page; `capped` if it stopped at `cap`. */
@@ -673,14 +696,19 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 		end_date: isoDate.optional().describe("Only activities on/before this date."),
 		activity_type: z
 			.string()
-			.regex(/^[a-z_]+$/)
+			.regex(/^[A-Za-z0-9_]+$/)
 			.optional()
-			.describe("Parent type key, e.g. running, cycling, swimming, walking, hiking, fitness_equipment. For anything narrower use activity_subtype."),
+			.describe(
+				"Any Garmin activity type key: a parent such as running, cycling, swimming, walking, hiking, fitness_equipment, racket_sports or water_sports, " +
+					"or a narrower sport such as golf, tennis, rowing or open_water_swimming (searched as that subtype). An unknown key gets an error naming the closest valid keys.",
+			),
 		activity_subtype: z
 			.string()
-			.regex(/^[a-z_]+$/)
+			.regex(/^[A-Za-z0-9_]+$/)
 			.optional()
-			.describe("Subtype key, e.g. trail_running, treadmill_running, road_biking, strength_training. Works without activity_type."),
+			.describe(
+				"Any Garmin activity subtype key, e.g. trail_running, road_biking, strength_training, golf, tennis, rowing, open_water_swimming. Works without activity_type.",
+			),
 		event_type: z
 			.enum(["race", "training", "recreation", "fitness", "specialEvent", "uncategorized"])
 			.optional()
@@ -724,10 +752,10 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 		area?: { north: number; south: number; west: number; east: number };
 	};
 	const secs = (min: number | undefined) => (min === undefined ? undefined : Math.round(min * 60));
-	const filterParams = (f: Filters) => ({
+	const filterParams = (f: Filters, types: ActivityTypes) => ({
 		startDate: f.start_date,
 		endDate: f.end_date,
-		...activityTypeParams(f.activity_type, f.activity_subtype),
+		...activityTypeParams(f.activity_type, f.activity_subtype, types),
 		eventType: f.event_type,
 		minDistance: f.min_distance_m,
 		maxDistance: f.max_distance_m,
@@ -772,8 +800,9 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 		(args) =>
 			run(async () => {
 				const dates = args.period ? await resolveDates(args, 100_000) : undefined;
+				const types = await typesFor(args);
 				const list = await searchPage(garmin(), {
-					...filterParams(dates ? { ...args, start_date: dates[0], end_date: dates[1] } : args),
+					...filterParams(dates ? { ...args, start_date: dates[0], end_date: dates[1] } : args, types),
 					sortBy: args.sort_by,
 					sortOrder: args.sort_order,
 					start: args.start,
@@ -808,6 +837,7 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 			run(async () => {
 				const [s, e] = await resolveDates(args, MAX_SUMMARY_RANGE_DAYS, { openEnd: true });
 				const g = garmin();
+				const types = await typesFor(args);
 				// Split into 92-day chunks fetched in parallel (a year is one round of
 				// four), paging within a chunk only when it holds 100+ activities.
 				const unavailable: string[] = [];
@@ -815,10 +845,10 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 				// The load trend needs the 28 days before the range, so the first
 				// period's acute:chronic ratio has a full chronic window.
 				const leadInFetch = timeline
-					? fetchActivities(g, filterParams({ ...args, start_date: addDays(s, -28), end_date: addDays(s, -1) })).catch(() => undefined)
+					? fetchActivities(g, filterParams({ ...args, start_date: addDays(s, -28), end_date: addDays(s, -1) }, types)).catch(() => undefined)
 					: undefined;
 				const parts = await mapLimit(splitRange(s, e, MAX_RANGE_DAYS), FETCH_CONCURRENCY, ([cs, ce]) =>
-					settle(`${cs}..${ce}`, fetchActivities(g, filterParams({ ...args, start_date: cs, end_date: ce })), unavailable),
+					settle(`${cs}..${ce}`, fetchActivities(g, filterParams({ ...args, start_date: cs, end_date: ce }, types)), unavailable),
 				);
 				if (parts.every((p) => p === undefined)) throw new GarminApiError(unavailable.join("; "));
 				const all = parts.flatMap((p) => p?.list ?? []);
@@ -865,7 +895,7 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 				end_date: isoDate.optional().describe("Last day, YYYY-MM-DD, inclusive. Defaults to today."),
 				activity_type: z
 					.string()
-					.regex(/^[a-z_]+$/)
+					.regex(/^[A-Za-z0-9_]+$/)
 					.default("running")
 					.describe("Parent type key, e.g. running (includes trail and treadmill), walking, hiking."),
 				distances: z
@@ -886,7 +916,7 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 				const distances = args.distances ?? PB_DISTANCES;
 				const g = garmin();
 				const { list, capped } = await fetchActivities(g, {
-					...filterParams({ activity_type: args.activity_type, start_date: s, end_date: e }),
+					...filterParams({ activity_type: args.activity_type, start_date: s, end_date: e }, await typesFor(args)),
 					sortBy: "startLocal",
 					sortOrder: "desc",
 				});
@@ -974,7 +1004,7 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 				end_date: isoDate.optional().describe("Last day, YYYY-MM-DD, inclusive. Defaults to today."),
 				activity_type: z
 					.string()
-					.regex(/^[a-z_]+$/)
+					.regex(/^[A-Za-z0-9_]+$/)
 					.default("running")
 					.describe("Parent type key, e.g. running, cycling, walking."),
 				measure: z
@@ -995,6 +1025,7 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 				const want = sourcesFor(measures);
 				const g = garmin();
 				const unavailable: string[] = [];
+				const types = await typesFor(args);
 				const source = async (name: "daily" | "sleep" | "hrv", path: (s: string, e: string) => Req, chunk: number) => {
 					if (!want.has(name)) return undefined;
 					const r = await settle(name, fetchRange(path, s, e, chunk), unavailable);
@@ -1003,7 +1034,7 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 				};
 				const [parts, daily, sleep, hrv] = await Promise.all([
 					mapLimit(splitRange(s, e, MAX_RANGE_DAYS), FETCH_CONCURRENCY, ([cs, ce]) =>
-						settle(`activities ${cs}..${ce}`, fetchActivities(g, filterParams({ activity_type: args.activity_type, start_date: cs, end_date: ce })), unavailable),
+						settle(`activities ${cs}..${ce}`, fetchActivities(g, filterParams({ activity_type: args.activity_type, start_date: cs, end_date: ce }, types)), unavailable),
 					),
 					source("daily", DAILY, 365),
 					source("sleep", SLEEP, 31),
@@ -1048,7 +1079,7 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 					.describe("What to compare across phases. Defaults to all except performance. Pick only what's asked for a faster answer."),
 				activity_type: z
 					.string()
-					.regex(/^[a-z_]+$/)
+					.regex(/^[A-Za-z0-9_]+$/)
 					.default("running")
 					.describe("For performance: parent type key, e.g. running, cycling, walking."),
 				detail: detailParam,
@@ -1104,10 +1135,11 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 				};
 				let activitiesCapped = false;
 				const activityList = async (label: string, filters: Filters) => {
+					const types = await typesFor(filters);
 					const parts = await mapLimit(splitRange(s, e, REQUEST_CHUNK_DAYS.activities), FETCH_CONCURRENCY, ([cs, ce]) =>
 						settle(
 							`${label} ${cs}..${ce}`,
-							fetchActivities(g, filterParams({ ...filters, start_date: cs, end_date: ce }), MAX_SUMMARY_ACTIVITIES, { morePages }),
+							fetchActivities(g, filterParams({ ...filters, start_date: cs, end_date: ce }, types), MAX_SUMMARY_ACTIVITIES, { morePages }),
 							unavailable,
 						),
 					);
