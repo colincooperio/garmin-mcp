@@ -46,6 +46,14 @@ import { addDays, daysBetween, mapLimit, mergeChunks, splitRange } from "./range
 import { localizeTimes } from "./times.ts";
 import type { UpdateNotice } from "./update.ts";
 import { isObj, num } from "./util.ts";
+import {
+	compactFitnessAge,
+	FITNESS_AGE_PATH,
+	latestVo2,
+	loadVo2Max,
+	summarizeVo2Series,
+	type Vo2Series,
+} from "./vo2max.ts";
 import { buildReadiness, joinByDate, summarizeWellness } from "./wellness.ts";
 
 /** Longest date range a single call may cover. Split longer questions into chunks. */
@@ -54,6 +62,8 @@ export const MAX_RANGE_DAYS = 92;
 export const MAX_OUTPUT_CHARS = 120_000;
 /** summarize_activities returns aggregates only, so it can safely span a year. */
 export const MAX_SUMMARY_RANGE_DAYS = 366;
+/** get_fitness can span VO2 max history, which can go back years (10 years, leap days included). */
+export const MAX_FITNESS_RANGE_DAYS = 3653;
 /** Safety cap on activities fetched per 92-day chunk of a summary (10 pages of 100). */
 export const MAX_SUMMARY_ACTIVITIES = 1000;
 /** Garmin's largest activity-list page. */
@@ -437,7 +447,8 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 			description:
 				"Best first call for 'how recovered am I', 'should I train hard today', 'how did I sleep last night'. " +
 				"One compact object: that night's sleep (score, stages, HR, respiration), HRV vs baseline and status, resting HR, Body Battery, " +
-				"each compared with the user's previous 7 days; training load (last 7 days vs 28-day weekly average); and activities from the last 3 days. " +
+				"each compared with the user's previous 7 days; training load (last 7 days vs 28-day weekly average); the latest VO2 max from the last 30 days, if any " +
+				"(running/walking first, else cycling); and activities from the last 3 days. " +
 				"Sleep is filed under the date the user woke up, so use 'today' for last night.",
 			inputSchema: z.object({ date: dayOrRelative.default("today") }),
 			annotations: { ...READ_ONLY, title: "Readiness snapshot" },
@@ -448,11 +459,16 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 				const from = addDays(date, -7);
 				const g = garmin();
 				const unavailable: string[] = [];
-				const [daily, sleep, hrv, acts] = await Promise.all([
+				const [daily, sleep, hrv, acts, vo2max] = await Promise.all([
 					settle("daily summary", g.get(DAILY(from, date).path, DAILY(from, date).params), unavailable),
 					settle("sleep", g.get(SLEEP(from, date).path, SLEEP(from, date).params), unavailable),
 					settle("hrv", g.get(HRV(from, date).path), unavailable),
 					settle("activities", fetchActivities(g, { startDate: addDays(date, -27), endDate: date }), unavailable),
+					// Fails soft: no VO2 max in the last 30 days (or no answer) just leaves it out.
+					userToday()
+						.then((today) => loadVo2Max(g, addDays(date, -29), date, today))
+						.then((v) => latestVo2(v.readings))
+						.catch(() => undefined),
 				]);
 				const rows = joinByDate(
 					dailySummaryRows(daily),
@@ -467,6 +483,7 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 					.map(compactActivity);
 				return buildReadiness(date, rows, recent, {
 					training_load: acts === undefined ? undefined : trainingLoadRatio(list, date),
+					vo2max,
 					unavailable,
 				});
 			}),
@@ -480,6 +497,7 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 				"Best tool for wellness trends over weeks or months ('has my sleep improved', 'resting HR trend this year', 'stress lately'). " +
 				"Returns per-period averages only: steps, resting HR, stress, Body Battery high/low, intensity minutes (totals), respiration, " +
 				"sleep hours/deep/REM/score, overnight HRV, with min-max ranges for key metrics and day counts where data is missing. " +
+				"Add 'vo2max' to include for average VO2 max and readings per period (running/walking and cycling separately); for VO2 max on its own, or beyond a year, use get_fitness. " +
 				"group_by='weekday' answers 'which days do I sleep worst / most stressed'. " +
 				`Range up to ${MAX_SUMMARY_RANGE_DAYS} days; fetches and aggregates in the server.`,
 			inputSchema: z.object({
@@ -488,10 +506,10 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 				end_date: isoDate.optional().describe("Last day, YYYY-MM-DD, inclusive. Defaults to today."),
 				group_by: z.enum(["week", "month", "weekday", "total"]).default("month"),
 				include: z
-					.array(z.enum(["daily", "sleep", "hrv"]))
+					.array(z.enum(["daily", "sleep", "hrv", "vo2max"]))
 					.min(1)
 					.default(["daily", "sleep", "hrv"])
-					.describe("Data sources to include. Drop ones the question doesn't need for a faster answer."),
+					.describe("Data sources to include. Drop ones the question doesn't need for a faster answer. vo2max is not included by default."),
 			}),
 			annotations: { ...READ_ONLY, title: "Summarize wellness trends" },
 		},
@@ -506,20 +524,29 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 					for (const f of r?.failed ?? []) unavailable.push(`${name} ${f}`);
 					return r?.data;
 				};
-				const [daily, sleep, hrv] = await Promise.all([
+				const vo2Fetch = async () => {
+					if (!want.has("vo2max")) return undefined;
+					const v = await settle("vo2max", userToday().then((today) => loadVo2Max(garmin(), s, e, today)), unavailable);
+					for (const f of v?.failed ?? []) unavailable.push(`vo2max ${f}`);
+					return v?.readings;
+				};
+				const [daily, sleep, hrv, vo2] = await Promise.all([
 					source("daily", DAILY, 365),
 					source("sleep", SLEEP, 31),
 					source("hrv", HRV, MAX_RANGE_DAYS),
+					vo2Fetch(),
 				]);
 				const rows = joinByDate(
 					dailySummaryRows(daily),
 					Array.isArray(sleep) ? sleep.filter(isObj) : [],
 					hrvRows(hrv),
+					undefined,
+					vo2 ?? [],
 				);
 				return {
 					start_date: s,
 					end_date: e,
-					groups: orNone(summarizeWellness(rows, args.group_by), "no wellness data in this range"),
+					groups: orNone(summarizeWellness(rows, args.group_by, { countDays: args.include.some((i) => i !== "vo2max") }), "no wellness data in this range"),
 					unavailable: unavailable.length ? unavailable : undefined,
 				};
 			}),
@@ -661,13 +688,61 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 		(d) => ({ path: `/wellness-service/wellness/daily/spo2acclimation/${d}` }),
 		compactSpo2,
 	);
-	dayTool(
-		"get_fitness_age",
-		"Fitness age",
-		"Garmin's fitness age as of a date: chronologicalAge, fitnessAge (a decimal; round it) and previousFitnessAge, plus the components behind it, " +
-			"each with a value and a stale flag: rhr (resting HR), vigorousDaysAvg and vigorousMinutesAvg (weekly averages over numOfWeeksForIm recent weeks), and bmi with its lastMeasurementDate. " +
-			"BMI comes from the last weight entry, so it is often old. It changes slowly, so date='today' is usually all you need. This is not VO2 max, which the Personal API doesn't provide.",
-		(d) => ({ path: `/fitnessage-service/fitnessage/v2/${d}` }),
+	server.registerTool(
+		"get_fitness",
+		{
+			title: "VO2 max and fitness age",
+			description:
+				"Best tool for 'is my VO2 max going up', 'my cycling VO2 max', 'what's my fitness level' or 'my fitness age'. " +
+				"Garmin's daily VO2 max in two series: generic, from running and walking, and cycling, from rides with heart rate and power. " +
+				"For each: latest (value is Garmin's precise figure, garmin_value the whole number Connect shows, and source, the sport it came from), " +
+				"first value in the range, change, min and max with dates, readings count, and a series (every reading up to 31 days, weekly averages up to a year, monthly beyond). " +
+				"Plus fitness_age as of the end date: fitness and chronological age, resting HR, vigorous days and minutes per week, BMI, and which components are stale. " +
+				"VO2 max only updates after qualifying activities, so gaps between readings are normal; values are Garmin's estimates. " +
+				`Defaults to the last 365 days; range up to ${MAX_FITNESS_RANGE_DAYS} days (10 years), since history can go back to 2019.`,
+			inputSchema: z.object({
+				period,
+				start_date: isoDate.optional().describe("First day, YYYY-MM-DD, inclusive. Defaults to 365 days ago."),
+				end_date: isoDate.optional().describe("Last day, YYYY-MM-DD, inclusive. Defaults to today."),
+				sport: z
+					.enum(["all", "running", "cycling"])
+					.default("all")
+					.describe("Which VO2 max series: running is Garmin's generic series (from running and walking), cycling the cycling one, all both."),
+				detail: detailParam,
+			}),
+			annotations: { ...READ_ONLY, title: "VO2 max and fitness age" },
+		},
+		(args) =>
+			run(async () => {
+				const today = await userToday();
+				const [s, e] =
+					args.period || args.start_date
+						? await resolveDates(args, MAX_FITNESS_RANGE_DAYS, { openEnd: true })
+						: resolvePeriod("last_365_days", today);
+				const g = garmin();
+				const unavailable: string[] = [];
+				const [vo2, age] = await Promise.all([
+					settle("vo2max", loadVo2Max(g, s, e, today), unavailable),
+					settle("fitness age", g.get(FITNESS_AGE_PATH(e)), unavailable),
+				]);
+				if (vo2 === undefined && age === undefined) throw new GarminApiError(unavailable.join("; "));
+				for (const f of vo2?.failed ?? []) unavailable.push(`vo2max ${f}`);
+				const notes = unavailable.length ? unavailable : undefined;
+				const series: Vo2Series[] = args.sport === "all" ? ["generic", "cycling"] : args.sport === "running" ? ["generic"] : ["cycling"];
+				if (args.detail === "full") {
+					// One series: just that part of each entry, dropping entries without it.
+					const only = series.length === 1 ? series[0]! : undefined;
+					const entries = only ? vo2?.entries.flatMap((x) => (isObj(x) && isObj(x[only]) ? [x[only]] : [])) : vo2?.entries;
+					return { start_date: s, end_date: e, vo2max: entries, fitness_age: age, unavailable: notes };
+				}
+				const out: Record<string, unknown> = { start_date: s, end_date: e };
+				for (const name of series) {
+					out[name] = vo2 && summarizeVo2Series(vo2.readings.filter((r) => r.series === name), name, s, e);
+				}
+				out.fitness_age = compactFitnessAge(age);
+				out.unavailable = notes;
+				return out;
+			}),
 	);
 	rangeTool(
 		"get_weight",

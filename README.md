@@ -493,8 +493,9 @@ These answer common questions in one call with a small response:
 
 | Tool                    | Answers                                                                                                                                                                                                        |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get_readiness`         | "How recovered am I?", "How did I sleep?": that night's sleep, HRV vs baseline, resting HR, Body Battery, each against your previous 7 days; training load; the last 3 days of training                        |
-| `summarize_wellness`    | Sleep, resting HR, HRV, stress, steps and Body Battery trends: by week, month, weekday or overall                                                                                                              |
+| `get_readiness`         | "How recovered am I?", "How did I sleep?": that night's sleep, HRV vs baseline, resting HR, Body Battery, each against your previous 7 days; training load; latest VO2 max; the last 3 days of training        |
+| `summarize_wellness`    | Sleep, resting HR, HRV, stress, steps and Body Battery trends (and VO2 max if asked): by week, month, weekday or overall                                                                                       |
+| `get_fitness`           | "Is my VO2 max going up?": Garmin's VO2 max for running/walking and cycling over up to 10 years, with the trend, plus fitness age                                                                              |
 | `summarize_activities`  | Training totals: distance, time, pace, HR, training load and time in HR zones, by week, month, weekday or overall. By week or month, also the load trend: change on the previous period, acute:chronic ratio and flags for a fast build |
 | `compare_activities`    | 2–5 activities of any kind, side by side |
 | `get_activity_analysis` | One activity from its original FIT file, with what fits its sport: time in HR zones as the watch recorded it, the watch's laps and workout reps, per-km or per-mile splits, best efforts (1 km to marathon), first- vs second-half drift, and power (average, normalized, best 5 s to 60 min; for rides, IF and TSS if you give your FTP) |
@@ -514,7 +515,7 @@ Compact by default; pass `detail: "full"` for Garmin's raw data.
 | `get_hrv_summaries` / `get_hrv`                                                      | HRV over a range, or one night's readings                                                                                                  |
 | `get_body_battery`, `get_stress`, `get_steps`                                        | Daily series over a range (Body Battery includes the day's key readings)                                                                   |
 | `get_heart_rate`                                                                     | One day, as hourly min/avg/max, plus every reading in a `from`/`to` window if given                                                        |
-| `get_spo2`, `get_fitness_age`                                                        | Single-day detail                                                                                                                          |
+| `get_spo2`                                                                           | Single-day detail                                                                                                                          |
 | `get_weight`, `get_weight_goals`, `get_hydration`, `get_wellness_activity_summaries` | Ranges                                                                                                                                     |
 | `search_activities`                                                                  | Individual activities, filterable by type, subtype, race, distance, duration, elevation gain, name and area, sortable by distance or speed |
 | `get_activity`, `get_activity_workouts`                                              | One activity in detail                                                                                                                     |
@@ -781,8 +782,7 @@ cut a release.
 - **One Garmin account per cloud deployment or local install.** To share with
   family, each person sets up their own copy with their own Garmin key.
 - **Personal API coverage only.** No golf, training plans, Garmin Training
-  Status, Garmin's race predictor, VO2 max history, gear, courses, badges or
-  social. Garmin's official personal records aren't available either, but
+  Status, Garmin's race predictor, gear, courses, badges or social. Garmin's official personal records aren't available either, but
   `get_personal_bests` computes them from your activity files.
 - **Read-only.** It can't log activities, weight, hydration or food, or change
   goals, settings or workouts. The Personal API has no write access, so your

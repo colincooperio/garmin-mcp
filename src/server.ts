@@ -14,6 +14,7 @@ const INSTRUCTIONS =
 	"Pick the smallest tool that answers the question, usually in one call: " +
 	"'how am I / recovered / ready to train / how did I sleep last night' -> get_readiness (defaults to today); " +
 	"trends in sleep, resting HR, HRV, stress, steps or Body Battery over weeks or months -> summarize_wellness (set include to just the sources needed); " +
+	"VO2 max ('is my VO2 max going up', cycling VO2 max), fitness level or fitness age -> get_fitness (sport 'running' or 'cycling' for one series); " +
 	"training totals, distances, paces or trends -> summarize_activities; " +
 	"'am I building too fast', load ramp, or comparing one training block with the last -> summarize_activities with group_by 'week' (load_trend: weekly load, % change, acute:chronic ratio, flags); " +
 	"weekday patterns -> group_by 'weekday'; " +
@@ -27,8 +28,8 @@ const INSTRUCTIONS =
 	"Prefer period (e.g. last_30_days, this_month, last_week) and 'today'/'yesterday' over computing dates: they resolve in the user's time zone. " +
 	"Tools return compact, readable fields by default; only pass detail='full' when a needed field is missing. Long ranges are split automatically, so don't chunk them yourself. " +
 	"Times are already the user's local wall-clock time ('YYYY-MM-DD HH:MM', or HH:MM within a day): report them as given and never add or subtract a UTC offset. " +
-	"SCOPE: these tools are the complete Garmin Personal API. It covers daily summaries, sleep, HRV, Body Battery, stress, heart rate, steps, SpO2, fitness age, weight and weight goals, hydration, nutrition, menstrual cycle, profile/HR zones and recorded activities (summary, detail, and splits/laps/best efforts/HR zones/power and strength sets from the activity file). " +
-	"It does NOT include golf scorecards or shot data, Garmin's own training status/readiness score, training plans, Garmin's race predictor, VO2 max history, Garmin's official personal records (get_personal_bests computes them, and race estimates, from activity files instead), courses, gear, badges, challenges, or social data. " +
+	"SCOPE: these tools are the complete Garmin Personal API. It covers daily summaries, sleep, HRV, Body Battery, stress, heart rate, steps, SpO2, VO2 max (running/walking and cycling) and fitness age, weight and weight goals, hydration, nutrition, menstrual cycle, profile/HR zones and recorded activities (summary, detail, and splits/laps/best efforts/HR zones/power and strength sets from the activity file). " +
+	"It does NOT include golf scorecards or shot data, Garmin's own training status/readiness score, training plans, Garmin's race predictor, Garmin's official personal records (get_personal_bests computes them, and race estimates, from activity files instead), courses, gear, badges, challenges, or social data. " +
 	"If the user asks about any of those, say the Garmin Personal API doesn't provide it, offer what the available tools can show instead, and do not call tools hoping to find it.";
 
 /**

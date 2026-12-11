@@ -61,7 +61,7 @@
 		{ "name": "get_steps", "description": "Day-by-day steps over a range, one row per day as Garmin returns it." },
 		{ "name": "get_wellness_activity_summaries", "description": "Garmin's wellness activity summaries over a range: all-day movement records kept apart from recorded workouts." },
 		{ "name": "get_spo2", "description": "SpO2 for one day: average, lowest, sleep average, 7-day average and hourly averages." },
-		{ "name": "get_fitness_age", "description": "Garmin's fitness age as of a date, plus the components behind it." },
+		{ "name": "get_fitness", "description": "Garmin's daily VO2 max (running/walking and cycling) over a range, with the trend, plus fitness age." },
 		{ "name": "get_weight", "description": "Weight and body composition measurements over a range, from a Garmin smart scale or entered manually in Garmin Connect." },
 		{ "name": "get_hydration", "description": "Water intake the user logged in Garmin Connect, day by day over a range." },
 		{ "name": "search_activities", "description": "List individual recorded activities (runs, rides, swims, strength, etc.) with the activity_id needed for get_activity and get_activity_analysis." },
