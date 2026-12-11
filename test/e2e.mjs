@@ -342,7 +342,7 @@ try {
 		const { json } = await mcp(accessToken, "tools/list", {}, session);
 		const tools = json.result.tools;
 		const names = tools.map((t) => t.name);
-		for (const n of ["get_daily_summaries", "get_sleep_summaries", "get_hrv_summaries", "search_activities", "get_activity", "summarize_activities", "get_readiness", "summarize_wellness", "compare_activities", "get_nutrition", "get_weight_goals", "get_menstrual_cycle"]) {
+		for (const n of ["get_wellness_days", "get_wellness_day", "get_weight", "get_fitness", "search_activities", "get_activity", "summarize_activities", "get_readiness", "summarize_wellness", "get_activity_analysis"]) {
 			assert.ok(names.includes(n), `missing ${n}`);
 		}
 		assert.ok(!names.includes("garmin_get"), "no raw-path tool: Claude must not guess endpoints");
@@ -354,7 +354,7 @@ try {
 		const { json } = await mcp(
 			accessToken,
 			"tools/call",
-			{ name: "get_daily_summaries", arguments: { start_date: "2026-11-01", end_date: "2026-11-05" } },
+			{ name: "get_wellness_days", arguments: { metrics: ["daily"], start_date: "2026-11-01", end_date: "2026-11-05" } },
 			session,
 		);
 		assert.ok(!json.result.isError, json.result.content?.[0]?.text);
@@ -366,7 +366,7 @@ try {
 	});
 
 	await step("Garmin token is exchanged once and reused across calls", async () => {
-		await mcp(accessToken, "tools/call", { name: "get_hrv_summaries", arguments: { start_date: "2026-11-01" } }, session);
+		await mcp(accessToken, "tools/call", { name: "get_wellness_days", arguments: { metrics: ["hrv"], start_date: "2026-11-01" } }, session);
 		const tokenCalls = garminCalls.filter((c) => c.includes("personal-api-key/token")).length;
 		assert.equal(tokenCalls, 1);
 	});
@@ -375,7 +375,7 @@ try {
 		const { json } = await mcp(
 			accessToken,
 			"tools/call",
-			{ name: "get_stress", arguments: { start_date: "2025-01-01", end_date: "2026-11-01" } },
+			{ name: "get_wellness_days", arguments: { metrics: ["stress"], start_date: "2025-01-01", end_date: "2026-11-01" } },
 			session,
 		);
 		assert.equal(json.result.isError, true);
@@ -451,11 +451,11 @@ try {
 		const { json } = await mcp(
 			accessToken,
 			"tools/call",
-			{ name: "get_sleep_summaries", arguments: { start_date: "2026-06-01", end_date: "2026-07-30" } },
+			{ name: "get_wellness_days", arguments: { metrics: ["sleep"], start_date: "2026-06-01", end_date: "2026-07-30" } },
 			session,
 		);
 		assert.ok(!json.result.isError, json.result.content?.[0]?.text);
-		const nights = JSON.parse(json.result.content[0].text);
+		const nights = JSON.parse(json.result.content[0].text).sleep;
 		assert.equal(nights.length, 60);
 		assert.deepEqual(nights[0], {
 			date: "2026-06-01",
@@ -470,10 +470,10 @@ try {
 	});
 
 	await step("past-date responses are served from cache on repeat", async () => {
-		const args = { name: "get_sleep_summaries", arguments: { start_date: "2026-06-01", end_date: "2026-07-30" } };
+		const args = { name: "get_wellness_days", arguments: { metrics: ["sleep"], start_date: "2026-06-01", end_date: "2026-07-30" } };
 		const before = garminCalls.length;
 		const { json } = await mcp(accessToken, "tools/call", args, session);
-		assert.equal(JSON.parse(json.result.content[0].text).length, 60);
+		assert.equal(JSON.parse(json.result.content[0].text).sleep.length, 60);
 		assert.equal(garminCalls.length, before, "no Garmin calls on a cache hit");
 	});
 
@@ -526,11 +526,11 @@ try {
 		const { json } = await mcp(
 			accessToken,
 			"tools/call",
-			{ name: "get_daily_summaries", arguments: { period: "yesterday" } },
+			{ name: "get_wellness_days", arguments: { metrics: ["daily"], period: "yesterday" } },
 			session,
 		);
 		assert.ok(!json.result.isError, json.result.content?.[0]?.text);
-		const rows = JSON.parse(json.result.content[0].text);
+		const rows = JSON.parse(json.result.content[0].text).daily;
 		// Kiritimati is UTC+14, so its "yesterday" is UTC's today or yesterday depending on the hour.
 		const kiri = new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Kiritimati" }).format(new Date());
 		const d = new Date(`${kiri}T00:00:00Z`);
@@ -555,11 +555,11 @@ try {
 		}
 	});
 
-	await step("compare_activities returns compact rows and notes the missing one", async () => {
+	await step("get_activity with several IDs returns compact rows and notes the missing one", async () => {
 		const { json } = await mcp(
 			accessToken,
 			"tools/call",
-			{ name: "compare_activities", arguments: { activity_ids: ["11", "12", "404"] } },
+			{ name: "get_activity", arguments: { activity_ids: ["11", "12", "404"] } },
 			session,
 		);
 		assert.ok(!json.result.isError, json.result.content?.[0]?.text);
@@ -578,9 +578,9 @@ try {
 
 	await step("activity details are cached, so a follow-up get_activity skips Garmin", async () => {
 		const before = garminCalls.length;
-		const { json } = await mcp(accessToken, "tools/call", { name: "get_activity", arguments: { activity_id: "11" } }, session);
+		const { json } = await mcp(accessToken, "tools/call", { name: "get_activity", arguments: { activity_ids: ["11"] } }, session);
 		assert.equal(JSON.parse(json.result.content[0].text).activityId, 11);
-		assert.equal(garminCalls.length, before, "served from the cache filled by compare_activities");
+		assert.equal(garminCalls.length, before, "served from the cache filled by the comparison");
 	});
 
 	await step("search_activities passes name, duration, elevation and area filters in Garmin's units", async () => {

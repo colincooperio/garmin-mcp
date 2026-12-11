@@ -90,8 +90,8 @@ jobs:
       # The update check downloads one of these once a day (latest-mcpb.json
       # from the Desktop extension, latest-npx.json from npx and npm installs,
       # latest-cloud.json from the Worker). See src/update.ts.
-      # The usage pings download weekly-, monthly- and install-<type>.json:
-      # once per ISO week, once per month and once ever. See src/usage.ts.
+      # The usage pings download daily-, weekly-, monthly- and install-<type>.json:
+      # once per UTC day, ISO week and month, and once ever. See src/usage.ts.
       # GitHub's per-asset download counts are the usage numbers
       # (.github/workflows/stats.yml records them; npm run usage reads them).
       - name: Write the update-check version files and usage-ping files
@@ -102,7 +102,7 @@ jobs:
           for type in mcpb npx cloud; do
             jq -n --arg latest "${TAG#v}" --arg url "$RELEASE_URL" '{latest: $latest, url: $url}' > "latest-$type.json"
             cat "latest-$type.json"
-            for ping in weekly monthly install; do
+            for ping in daily weekly monthly install; do
               echo '{"ok":true}' > "$ping-$type.json"
             done
           done
@@ -114,6 +114,7 @@ jobs:
         run: |
           gh release upload "$TAG" garmin-mcp.mcpb \
             latest-mcpb.json latest-npx.json latest-cloud.json \
+            daily-mcpb.json daily-npx.json daily-cloud.json \
             weekly-mcpb.json weekly-npx.json weekly-cloud.json \
             monthly-mcpb.json monthly-npx.json monthly-cloud.json \
             install-mcpb.json install-npx.json install-cloud.json \

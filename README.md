@@ -81,7 +81,7 @@ what 10k time recent runs point to.
 | Garmin key stored only on your computer                 |  ✅   |       |
 | Nothing listening on the network                        |  ✅   |       |
 | Free to run                                             |  ✅   |  ✅   |
-| All 30 tools and 7 prompts                              |  ✅   |  ✅   |
+| All 15 tools and 7 prompts                              |  ✅   |  ✅   |
 
 ### Still deciding?
 
@@ -438,6 +438,13 @@ heart rate. This server does the heavy lifting itself:
   on the nights the clocks change. Every time comes back as your local
   `YYYY-MM-DD HH:MM`, worked out from the exact moment and your profile's time
   zone, or from your watch's time zone when you're travelling.
+- **VO2 max history.** Garmin's VO2 max for running/walking and for cycling,
+  back to when your watch first recorded it, with the trend by week or month
+  and your fitness age. The API returns at most a year per request; the server
+  splits longer ranges for you.
+- **Filter by any Garmin sport.** Golf, tennis, open water swimming, or any of
+  the other types in Garmin's own list, by their Garmin key. A typo gets the
+  closest valid keys back (`tenis` suggests `tennis_v2`), not an empty result.
 - **Partial results.** If one source fails (say HRV for a night), the rest still
   comes back with a short note, so the model doesn't retry everything.
 - **Caching.** Data at least 3 days old has settled, so it's cached for 7 days,
@@ -468,8 +475,8 @@ heart rate. This server does the heavy lifting itself:
 ## Tools
 
 All tools are read-only. Ranges can be up to 92 days (366 for the
-`summarize_*` tools). Every range tool also takes `period`, and single-day
-tools take `today` or `yesterday`. For the `summarize_*` tools, a `start_date`
+`summarize_*` tools, 10 years for `get_fitness`). Every range tool also takes
+`period`, and single-day tools take `today` or `yesterday`. For the `summarize_*` tools, a `start_date`
 on its own means "since then": the range ends today.
 
 ### By sport
@@ -484,6 +491,13 @@ Health and recovery tools work whatever you do. For activities, you get:
 | Strength | Also sets, reps, weight and volume per exercise, top sets and estimated 1RM |
 | Swimming, rowing and others | Pool swims: totals and the watch's laps. Open-water swims with GPS: splits and best efforts. Rowing: splits, best efforts, and first- vs second-half drift (speed and heart rate). |
 
+`activity_type` takes any of Garmin's 16 top-level types (running, cycling,
+swimming, walking, hiking, fitness_equipment, racket_sports, water_sports and
+so on) or any narrower sport; `activity_subtype` takes any subtype, such as
+trail_running, road_biking or golf. The list comes from Garmin, so new sports
+work as soon as Garmin adds them. Sports Garmin has replaced with a `_v2` key,
+such as tennis and rowing, map to the new key automatically.
+
 Some tools are built around running because pace, splits and race times suit it.
 They say so below.
 
@@ -493,10 +507,10 @@ These answer common questions in one call with a small response:
 
 | Tool                    | Answers                                                                                                                                                                                                        |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get_readiness`         | "How recovered am I?", "How did I sleep?": that night's sleep, HRV vs baseline, resting HR, Body Battery, each against your previous 7 days; training load; the last 3 days of training                        |
-| `summarize_wellness`    | Sleep, resting HR, HRV, stress, steps and Body Battery trends: by week, month, weekday or overall                                                                                                              |
+| `get_readiness`         | "How recovered am I?", "How did I sleep?": that night's sleep, HRV vs baseline, resting HR, Body Battery, each against your previous 7 days; training load; latest VO2 max; the last 3 days of training        |
+| `summarize_wellness`    | Sleep, resting HR, HRV, stress, steps and Body Battery trends (and VO2 max if asked): by week, month, weekday or overall                                                                                       |
+| `get_fitness`           | "Is my VO2 max going up?": Garmin's VO2 max for running/walking and cycling over up to 10 years, with the trend, plus fitness age                                                                              |
 | `summarize_activities`  | Training totals: distance, time, pace, HR, training load and time in HR zones, by week, month, weekday or overall. By week or month, also the load trend: change on the previous period, acute:chronic ratio and flags for a fast build |
-| `compare_activities`    | 2–5 activities of any kind, side by side |
 | `get_activity_analysis` | One activity from its original FIT file, with what fits its sport: time in HR zones as the watch recorded it, the watch's laps and workout reps, per-km or per-mile splits, best efforts (1 km to marathon), first- vs second-half drift, and power (average, normalized, best 5 s to 60 min; for rides, IF and TSS if you give your FTP) |
 | `get_personal_bests`    | Running by default: your fastest 1 km, 1 mile, 5 km, 10 km, half and marathon across many activities, with the next two best, plus race time estimates (Riegel). Computed from your activity files, not Garmin's official records |
 | `get_strength_progress` | "Is my bench going up?": sets, reps, max weight and volume per exercise and session, with the trend; optionally each session's sets, top set and estimated 1RM. See [Strength training](#strength-training) |
@@ -507,19 +521,14 @@ These answer common questions in one call with a small response:
 
 Compact by default; pass `detail: "full"` for Garmin's raw data.
 
-| Tool                                                                                 | Data                                                                                                                                       |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `get_daily_summaries`                                                                | One row per day: steps, calories, HR, intensity minutes, stress, Body Battery                                                              |
-| `get_sleep_summaries` / `get_sleep`                                                  | Sleep hours by stage, score, HR, respiration, SpO2, sleep need and what drove it, over a range or for one night                            |
-| `get_hrv_summaries` / `get_hrv`                                                      | HRV over a range, or one night's readings                                                                                                  |
-| `get_body_battery`, `get_stress`, `get_steps`                                        | Daily series over a range (Body Battery includes the day's key readings)                                                                   |
-| `get_heart_rate`                                                                     | One day, as hourly min/avg/max, plus every reading in a `from`/`to` window if given                                                        |
-| `get_spo2`, `get_fitness_age`                                                        | Single-day detail                                                                                                                          |
-| `get_weight`, `get_weight_goals`, `get_hydration`, `get_wellness_activity_summaries` | Ranges                                                                                                                                     |
-| `search_activities`                                                                  | Individual activities, filterable by type, subtype, race, distance, duration, elevation gain, name and area, sortable by distance or speed |
-| `get_activity`, `get_activity_workouts`                                              | One activity in detail                                                                                                                     |
-| `get_nutrition`, `get_menstrual_cycle`                                               | Single-day detail                                                                                                                          |
-| `get_profile`                                                                        | Units, time zone and heart-rate zones                                                                                                      |
+| Tool                                    | Data                                                                                                                                                                                                                                                                                                                             |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_wellness_days`                     | Day-by-day rows over a range, up to 4 metrics per call: `daily` (steps, calories, HR, intensity minutes, stress, Body Battery), `sleep` (hours by stage, score, HR, respiration, SpO2, sleep need and what drove it), `hrv`, `body_battery` (with the day's key readings), `stress`, `steps`, `hydration`, `wellness_activities` |
+| `get_wellness_day`                      | One day for one metric: `sleep`, `hrv` (the night's readings), `heart_rate` (hourly min/avg/max, plus every reading in a `from`/`to` window if given), `spo2`, `nutrition`, `menstrual_cycle`                                                                                                                                    |
+| `get_weight`                            | Measurements over a range, plus the weight goal in effect                                                                                                                                                                                                                                                                        |
+| `search_activities`                     | Individual activities, filterable by type, subtype, race, distance, duration, elevation gain, name and area, sortable by distance or speed                                                                                                                                                                                       |
+| `get_activity`                          | One activity in detail, or 2–5 of any kind side by side; optionally the planned workout linked to each                                                                                                                                                                                                                         |
+| `get_profile`                           | Units, time zone and heart-rate zones                                                                                                                                                                                                                                                                                            |
 
 Together these cover every endpoint in
 [Garmin's Personal API spec](https://developer.garmin.com/gc-developer-program/personal/swagger-docs/),
@@ -705,14 +714,17 @@ compact answer is missing it: please [open an issue](CONTRIBUTING.md#reporting-i
   There's no tool that writes to Garmin or fetches an arbitrary URL.
 - **Your data's path.** Garmin → your computer or your Worker → your AI app. It
   ends up in whichever chats you use the tools in, under that provider's data
-  policies.
+  policies. In activity results, full detail still leaves out your name,
+  profile picture links and device serial numbers.
 - **Update check and usage counting.** Apart from Garmin, the only network
   requests are small file downloads from this project's GitHub releases:
   - Once a day, a small version file, so your AI app can tell you (once) when
     there's a new version.
-  - Once a week, once a month, and once when it first runs, another small
-    file. GitHub counts how many times each file is downloaded, which is how I
-    count how many people use garmin-mcp.
+  - Once a day, once a week, once a month, and once when it first runs,
+    another small file. GitHub counts how many times each file is downloaded,
+    which is how I count how many people use garmin-mcp. (The daily version
+    file isn't counted as users: every version since 1.4.0 fetches it, and so
+    can anyone else, since it's public.)
 
   Nothing about you or your Garmin data is sent: no key, no account, no ID,
   just plain downloads, so GitHub sees the IP address they come from (your
@@ -781,8 +793,7 @@ cut a release.
 - **One Garmin account per cloud deployment or local install.** To share with
   family, each person sets up their own copy with their own Garmin key.
 - **Personal API coverage only.** No golf, training plans, Garmin Training
-  Status, Garmin's race predictor, VO2 max history, gear, courses, badges or
-  social. Garmin's official personal records aren't available either, but
+  Status, Garmin's race predictor, gear, courses, badges or social. Garmin's official personal records aren't available either, but
   `get_personal_bests` computes them from your activity files.
 - **Read-only.** It can't log activities, weight, hydration or food, or change
   goals, settings or workouts. The Personal API has no write access, so your
@@ -791,6 +802,9 @@ cut a release.
   FIT file in the server and returns only derived tables (`get_strength_progress`
   adds the sets you logged); the file, samples and positions never reach the model. Manual entries and GPX/TCX imports have no
   FIT data, so the tool says so instead.
+- **Cycling VO2 max needs rides with power and heart rate.** Garmin only
+  estimates it from rides recorded with a power meter (or a smart trainer) and
+  a heart-rate sensor; rides from a bike computer without power have none.
 - **Rate limits unpublished.** Garmin hasn't published Personal API rate
   limits. A 429 comes back as a clear tool error.
 

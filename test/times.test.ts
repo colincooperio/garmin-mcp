@@ -18,7 +18,7 @@ const inZone = (ms: number, timeZone: string) =>
 	new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short", timeStyle: "short" }).format(ms);
 
 describe("sleep start and end", () => {
-	// Real: get_sleep for 2026-11-09, a UTC+1 user who went to bed at 22:41.
+	// Real: get_wellness_day sleep for 2026-11-09, a UTC+1 user who went to bed at 22:41.
 	const nov9 = {
 		calendarDate: "2026-11-09",
 		sleepTimeSeconds: 28320,

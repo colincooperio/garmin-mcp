@@ -36,6 +36,33 @@ export function stripNoise(v: unknown): unknown {
 	return out;
 }
 
+/**
+ * Who the user is and which physical devices they own: none of it helps with a
+ * training question, and every tool result goes to the user's AI provider.
+ * Found in real Personal API responses (December 2026):
+ * - activity search list: ownerId, ownerDisplayName, ownerFullName,
+ *   ownerProfileImageUrlSmall / Medium / Large
+ * - activity detail: userProfileId; metadataDTO.userInfoDto { userProfilePk,
+ *   displayname (an ID), fullname, profileImageUrlLarge / Medium / Small, userPro };
+ *   metadataDTO.sensors[].serialNumber
+ * The rest are the same kinds of field under other names (userId, profileId,
+ * displayName, fullName, deviceId), dropped wherever they turn up. Kept: device
+ * and sensor models (manufacturer, sku, fitProductNumber, antplusDeviceType),
+ * activityType / activityTypeDTO, unitOfPoolLength.unitId (an enum, not a
+ * device) and everything about the training itself.
+ */
+const PERSONAL_KEYS =
+	/^(userInfoDto|userProfileId|userProfilePk|userProfilePK|userId|profileId|ownerId|ownerDisplayName|ownerFullName|ownerProfileImageUrl\w*|profileImageUrl\w*|displayName|displayname|fullName|fullname|serialNumber|deviceId)$/;
+
+/** Drops PERSONAL_KEYS at any depth. Applied to every detail='full' activity response. */
+export function stripPersonal(v: unknown): unknown {
+	if (Array.isArray(v)) return v.map(stripPersonal);
+	if (!isObj(v)) return v;
+	const out: Raw = {};
+	for (const [k, raw] of Object.entries(v)) if (!PERSONAL_KEYS.test(k)) out[k] = stripPersonal(raw);
+	return out;
+}
+
 const hours = (s: unknown) => {
 	const n = num(s);
 	return n === undefined ? undefined : round(n / 3600, 2);

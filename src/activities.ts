@@ -5,7 +5,7 @@
  * Worker before it reaches the model.
  */
 
-import { GarminApiError } from "./garmin.ts";
+import { GarminApiError, type GarminClient } from "./garmin.ts";
 import { WEEK_ORDER, weekday, weekStart } from "./periods.ts";
 import { addDays } from "./ranges.ts";
 import { localStamp } from "./times.ts";
@@ -48,55 +48,189 @@ export function compactActivity(a: Raw): Raw {
 	return out;
 }
 
-/** Parent type keys. Garmin answers 400 to any of these as activitySubType. */
-const PARENT_TYPES: ReadonlySet<string> = new Set(["running", "cycling", "swimming", "walking", "hiking", "fitness_equipment"]);
+/** Garmin's list of activity type keys, with each subtype's parent. */
+export const ACTIVITY_TYPES_PATH = "/activity-service/activity/activityTypes/simple";
+/** The list changes only when Garmin adds a sport. */
+const ACTIVITY_TYPES_TTL_SECONDS = 7 * 24 * 60 * 60;
+const ACTIVITY_TYPES_CACHE = "activity-types:v1";
+
+/** The type keys searches are checked against. */
+export interface ActivityTypes {
+	/** "garmin": Garmin's own list, so an unknown key is an error. "fallback": the built-in list, used when that call fails. */
+	readonly source: "garmin" | "fallback";
+	/** Parent type keys. Garmin answers 400 to any of these as activitySubType. */
+	readonly parents: ReadonlySet<string>;
+	/** Subtype key -> its parent type key. */
+	readonly subtypes: ReadonlyMap<string, string>;
+}
 
 /**
- * Subtype keys and their parent types. Garmin answers 400 to a subtype in
- * activityType, or under the wrong parent, but takes a subtype on its own.
- * Each was checked against the live API; keys not listed are passed through
- * as given.
+ * Used when Garmin's type list can't be loaded: the parents and subtypes
+ * checked against the live API before that list existed. Garmin answers 400
+ * to a subtype in activityType, or under the wrong parent, but takes a subtype
+ * on its own. With this list, keys not in it are passed through as given.
  */
-export const ACTIVITY_SUBTYPES: ReadonlyMap<string, string> = new Map(
-	Object.entries({
-		fitness_equipment: ["strength_training", "yoga", "pilates", "hiit", "elliptical", "stair_climbing", "indoor_cardio", "indoor_rowing"],
-		water_sports: ["rowing"],
-		running: ["trail_running", "treadmill_running", "track_running", "indoor_running", "virtual_run", "street_running", "ultra_run"],
-		cycling: [
-			"road_biking",
-			"indoor_cycling",
-			"virtual_ride",
-			"mountain_biking",
-			"gravel_cycling",
-			"cyclocross",
-			"e_bike_fitness",
-			"e_bike_mountain",
-		],
-		swimming: ["lap_swimming", "open_water_swimming"],
-		walking: ["casual_walking", "speed_walking"],
-	}).flatMap(([parent, subs]) => subs.map((sub): [string, string] => [sub, parent])),
-);
+export const FALLBACK_ACTIVITY_TYPES: ActivityTypes = {
+	source: "fallback",
+	parents: new Set(["running", "cycling", "swimming", "walking", "hiking", "fitness_equipment"]),
+	subtypes: new Map(
+		Object.entries({
+			fitness_equipment: ["strength_training", "yoga", "pilates", "hiit", "elliptical", "stair_climbing", "indoor_cardio", "indoor_rowing"],
+			// Garmin's list has rowing_v2; a search for plain rowing succeeds but matches nothing.
+			water_sports: ["rowing_v2"],
+			running: ["trail_running", "treadmill_running", "track_running", "indoor_running", "virtual_run", "street_running", "ultra_run"],
+			cycling: [
+				"road_biking",
+				"indoor_cycling",
+				"virtual_ride",
+				"mountain_biking",
+				"gravel_cycling",
+				"cyclocross",
+				"e_bike_fitness",
+				"e_bike_mountain",
+			],
+			swimming: ["lap_swimming", "open_water_swimming"],
+			walking: ["casual_walking", "speed_walking"],
+		}).flatMap(([parent, subs]) => subs.map((sub): [string, string] => [sub, parent])),
+	),
+};
+
+const TYPE_KEY = /^[A-Za-z0-9_]+$/;
+
+/** Reads Garmin's `[{ key, parent? }]` list, skipping malformed entries; undefined if it isn't one. */
+export function parseActivityTypes(raw: unknown): ActivityTypes | undefined {
+	if (!Array.isArray(raw)) return undefined;
+	const parents = new Set<string>();
+	const subtypes = new Map<string, string>();
+	for (const t of raw) {
+		const { key, parent } = (t ?? {}) as { key?: unknown; parent?: unknown };
+		if (typeof key !== "string" || !TYPE_KEY.test(key)) continue;
+		if (parent === undefined || parent === null) parents.add(key);
+		else if (typeof parent === "string" && TYPE_KEY.test(parent)) {
+			subtypes.set(key, parent);
+			parents.add(parent);
+		}
+	}
+	for (const p of parents) subtypes.delete(p);
+	return parents.size && subtypes.size ? { source: "garmin", parents, subtypes } : undefined;
+}
+
+/**
+ * Garmin's activity types, cached for 7 days. Only a list that parses is
+ * cached, so a malformed reply isn't kept for a week. Never throws: if the call
+ * fails or returns something unexpected, the built-in list is used, so
+ * searches don't depend on this endpoint.
+ */
+export async function loadActivityTypes(g: GarminClient): Promise<ActivityTypes> {
+	const cached = parseActivityTypes(await g.getCached<unknown>(ACTIVITY_TYPES_CACHE));
+	if (cached) return cached;
+	try {
+		const raw = await g.get(ACTIVITY_TYPES_PATH, undefined, { cacheTtl: 0 });
+		const types = parseActivityTypes(raw);
+		if (!types) return FALLBACK_ACTIVITY_TYPES;
+		await g.putCached(ACTIVITY_TYPES_CACHE, raw, ACTIVITY_TYPES_TTL_SECONDS);
+		return types;
+	} catch {
+		return FALLBACK_ACTIVITY_TYPES;
+	}
+}
 
 /** Plausible keys Garmin doesn't have (400 as type or subtype), and what it calls them. */
 const SUBTYPE_ALIASES: Record<string, string> = { road_cycling: "road_biking" };
 
-const garminKey = (key: string | undefined) => (key !== undefined && Object.hasOwn(SUBTYPE_ALIASES, key) ? SUBTYPE_ALIASES[key] : key);
+const isKnown = (types: ActivityTypes, key: string) => types.parents.has(key) || types.subtypes.has(key);
+
+/**
+ * The key Garmin uses for what was asked: a fixed alias, or the `_v2` key that
+ * replaced an older one (tennis -> tennis_v2; Garmin still takes the old key but
+ * it matches nothing).
+ */
+function garminKey(key: string | undefined, types: ActivityTypes): string | undefined {
+	if (key === undefined) return undefined;
+	if (Object.hasOwn(SUBTYPE_ALIASES, key)) return SUBTYPE_ALIASES[key];
+	if (!isKnown(types, key) && isKnown(types, `${key}_v2`)) return `${key}_v2`;
+	return key;
+}
+
+/** Levenshtein distance. */
+function editDistance(a: string, b: string): number {
+	let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+	for (let i = 1; i <= a.length; i++) {
+		const cur = [i];
+		for (let j = 1; j <= b.length; j++) {
+			cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+		}
+		prev = cur;
+	}
+	return prev[b.length]!;
+}
+
+/** A key as people type it: case and Garmin's `_v2` suffix don't count. */
+const looseKey = (key: string) => key.toLowerCase().replace(/_v2$/, "");
+
+/**
+ * Up to 5 valid keys close to `key`, each said to be a type or a subtype (with
+ * its parent); empty when nothing is close. Ranked: the key it stands for
+ * (an alias, or the same key ignoring case and `_v2`), then keys starting
+ * with it, then keys containing it (shorter first), then keys within a small
+ * edit distance (1, or a quarter of its length if larger).
+ */
+export function closestTypeKeys(key: string, types: ActivityTypes, field: "activity_type" | "activity_subtype"): string[] {
+	// A parent is never valid as activity_subtype; anything is as activity_type (a subtype moves over).
+	const candidates = [...(field === "activity_type" ? types.parents : []), ...types.subtypes.keys()];
+	const q = looseKey(key);
+	const alias = Object.hasOwn(SUBTYPE_ALIASES, key) ? SUBTYPE_ALIASES[key] : undefined;
+	const maxEdits = Math.max(1, Math.floor(q.length / 4));
+	return candidates
+		.flatMap((c) => {
+			const n = looseKey(c);
+			if (c === alias || n === q) return [{ c, rank: 0, by: 0 }];
+			if (n.startsWith(q)) return [{ c, rank: 1, by: n.length }];
+			if (n.includes(q)) return [{ c, rank: 2, by: n.length }];
+			const d = editDistance(q, n);
+			return d <= maxEdits ? [{ c, rank: 3, by: d }] : [];
+		})
+		.sort((x, y) => x.rank - y.rank || x.by - y.by || (x.c < y.c ? -1 : 1))
+		.slice(0, 5)
+		.map(({ c }) => (types.parents.has(c) ? `${c} (type)` : `${c} (subtype of ${types.subtypes.get(c)})`));
+}
+
+function unknownKeyError(key: string, field: "activity_type" | "activity_subtype", types: ActivityTypes): GarminApiError {
+	const what = field === "activity_type" ? "type" : "subtype";
+	const closest = closestTypeKeys(key, types, field);
+	return new GarminApiError(
+		(closest.length
+			? `${key} is not a Garmin activity ${what} key. Closest: ${closest.join(", ")}. `
+			: `There is no Garmin activity ${what} ${key}, and no key is close. Garmin's top-level types: ${[...types.parents].join(", ")}. `) +
+			"A type goes in activity_type; a subtype in activity_subtype, or in activity_type on its own.",
+	);
+}
 
 /**
  * The activityType / activitySubType search parameters for what was asked. A
  * subtype given as the type moves to activitySubType, without a parent, since
  * a subtype is enough. An explicit subtype wins over one given as the type.
- * Combinations Garmin is known to reject throw, naming the valid form.
+ * Combinations Garmin is known to reject throw, naming the valid form. With
+ * Garmin's own list, an unknown key throws too, naming the closest valid keys;
+ * with the fallback list it's passed through as given.
  */
-export function activityTypeParams(type?: string, subtype?: string): { activityType?: string; activitySubType?: string } {
-	const t = garminKey(type);
-	const sub = garminKey(subtype);
-	if (sub !== undefined && PARENT_TYPES.has(sub)) {
+export function activityTypeParams(
+	type?: string,
+	subtype?: string,
+	types: ActivityTypes = FALLBACK_ACTIVITY_TYPES,
+): { activityType?: string; activitySubType?: string } {
+	const t = garminKey(type, types);
+	const sub = garminKey(subtype, types);
+	if (sub !== undefined && types.parents.has(sub)) {
 		throw new GarminApiError(`${sub} is a type, not a subtype; pass it as activity_type, without activity_subtype.`);
 	}
-	if (t !== undefined && ACTIVITY_SUBTYPES.has(t)) return { activityType: undefined, activitySubType: sub ?? t };
-	const parent = sub === undefined ? undefined : ACTIVITY_SUBTYPES.get(sub);
-	if (t !== undefined && PARENT_TYPES.has(t) && parent !== undefined && parent !== t) {
+	if (types.source === "garmin") {
+		if (sub !== undefined && !types.subtypes.has(sub)) throw unknownKeyError(sub, "activity_subtype", types);
+		if (t !== undefined && !isKnown(types, t)) throw unknownKeyError(t, "activity_type", types);
+	}
+	if (t !== undefined && types.subtypes.has(t)) return { activityType: undefined, activitySubType: sub ?? t };
+	const parent = sub === undefined ? undefined : types.subtypes.get(sub);
+	if (t !== undefined && types.parents.has(t) && parent !== undefined && parent !== t) {
 		throw new GarminApiError(
 			`${sub} is not a subtype of ${t}. Pass activity_subtype ${sub} on its own, or with activity_type ${parent}.`,
 		);
@@ -104,14 +238,27 @@ export function activityTypeParams(type?: string, subtype?: string): { activityT
 	return { activityType: t, activitySubType: sub };
 }
 
-/** Replaces Garmin's bare 400 for a type or subtype key we don't know. */
-export function explainTypeError(err: unknown, params: Record<string, unknown>): unknown {
+/** Replaces Garmin's bare 400 for a type or subtype key it rejected. */
+export function explainTypeError(
+	err: unknown,
+	params: Record<string, unknown>,
+	types: ActivityTypes = FALLBACK_ACTIVITY_TYPES,
+): unknown {
 	const { activityType: t, activitySubType: sub } = params;
 	if (!(err instanceof GarminApiError) || err.status !== 400 || (!t && !sub)) return err;
 	const given = [t && `activity_type ${t}`, sub && `activity_subtype ${sub}`].filter(Boolean).join(" with ");
+	const closestFor = (key: unknown, known: boolean, field: "activity_type" | "activity_subtype") => {
+		const keys = typeof key === "string" && !known ? closestTypeKeys(key, types, field) : [];
+		return keys.length ? `for ${key}: ${keys.join(", ")}` : "";
+	};
+	const closest = [
+		closestFor(t, typeof t === "string" && isKnown(types, t), "activity_type"),
+		closestFor(sub, typeof sub === "string" && types.subtypes.has(sub), "activity_subtype"),
+	].filter(Boolean);
 	return new GarminApiError(
 		`Garmin rejected this search (HTTP 400), most likely because it doesn't accept ${given}. ` +
-			`activity_type takes a parent type (${[...PARENT_TYPES].join(", ")}); a narrower sport, e.g. strength_training or trail_running, ` +
+			(closest.length ? `Closest valid keys ${closest.join("; ")}. ` : "") +
+			`activity_type takes a type (${[...types.parents].join(", ")}); a narrower sport, e.g. strength_training or trail_running, ` +
 			"goes in activity_subtype on its own or under its own parent.",
 		400,
 	);

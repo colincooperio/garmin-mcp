@@ -1,0 +1,302 @@
+[
+	{
+		"generic": {
+			"calendarDate": "2026-09-13",
+			"vo2MaxPreciseValue": 51.2,
+			"vo2MaxValue": 51,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-09-15",
+			"vo2MaxPreciseValue": 51.1,
+			"vo2MaxValue": 51,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-09-17",
+			"vo2MaxPreciseValue": 50.9,
+			"vo2MaxValue": 51,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-09-20",
+			"vo2MaxPreciseValue": 50.8,
+			"vo2MaxValue": 51,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-09-25",
+			"vo2MaxPreciseValue": 50.5,
+			"vo2MaxValue": 51,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-09-29",
+			"vo2MaxPreciseValue": 50,
+			"vo2MaxValue": 50,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-10-09",
+			"vo2MaxPreciseValue": 49.6,
+			"vo2MaxValue": 50,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-10-11",
+			"vo2MaxPreciseValue": 49.2,
+			"vo2MaxValue": 49,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-10-13",
+			"vo2MaxPreciseValue": 49.5,
+			"vo2MaxValue": 49,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-10-16",
+			"vo2MaxPreciseValue": 49.4,
+			"vo2MaxValue": 49,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-10-18",
+			"vo2MaxPreciseValue": 49.2,
+			"vo2MaxValue": 49,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-10-20",
+			"vo2MaxPreciseValue": 49,
+			"vo2MaxValue": 49,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-10-25",
+			"vo2MaxPreciseValue": 48.8,
+			"vo2MaxValue": 49,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-10-27",
+			"vo2MaxPreciseValue": 48.8,
+			"vo2MaxValue": 49,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-10-30",
+			"vo2MaxPreciseValue": 48.6,
+			"vo2MaxValue": 49,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-11-01",
+			"vo2MaxPreciseValue": 48.5,
+			"vo2MaxValue": 48,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-11-04",
+			"vo2MaxPreciseValue": 48.8,
+			"vo2MaxValue": 49,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-11-07",
+			"vo2MaxPreciseValue": 48.8,
+			"vo2MaxValue": 49,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-11-08",
+			"vo2MaxPreciseValue": 48.8,
+			"vo2MaxValue": 49,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-11-11",
+			"vo2MaxPreciseValue": 48.8,
+			"vo2MaxValue": 49,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-11-15",
+			"vo2MaxPreciseValue": 48.9,
+			"vo2MaxValue": 49,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-11-18",
+			"vo2MaxPreciseValue": 49.5,
+			"vo2MaxValue": 50,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-11-20",
+			"vo2MaxPreciseValue": 50.1,
+			"vo2MaxValue": 50,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-11-22",
+			"vo2MaxPreciseValue": 50.1,
+			"vo2MaxValue": 50,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-11-25",
+			"vo2MaxPreciseValue": 50,
+			"vo2MaxValue": 50,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-11-27",
+			"vo2MaxPreciseValue": 50.3,
+			"vo2MaxValue": 50,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-11-28",
+			"vo2MaxPreciseValue": 50.3,
+			"vo2MaxValue": 50,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-12-05",
+			"vo2MaxPreciseValue": 50.3,
+			"vo2MaxValue": 50,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-12-08",
+			"vo2MaxPreciseValue": 50.2,
+			"vo2MaxValue": 50,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	},
+	{
+		"generic": {
+			"calendarDate": "2026-12-11",
+			"vo2MaxPreciseValue": 50.1,
+			"vo2MaxValue": 50,
+			"sport": "RUNNING",
+			"subSport": "GENERIC"
+		},
+		"cycling": null
+	}
+]

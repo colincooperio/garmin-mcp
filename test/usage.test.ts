@@ -57,6 +57,7 @@ describe("periodKey", () => {
 
 describe("UsagePings", () => {
 	it("downloads <ping>-<type>.json from the latest release, nothing else attached", async () => {
+		assert.equal(pingUrl("daily", { type: "mcpb" }), `${BASE}/daily-mcpb.json`);
 		assert.equal(pingUrl("weekly", { type: "mcpb" }), `${BASE}/weekly-mcpb.json`);
 		assert.equal(pingUrl("monthly", { type: "npx", pinned: false }), `${BASE}/monthly-npx.json`);
 		assert.equal(pingUrl("install", { type: "global" }), `${BASE}/install-npx.json`, "other npm installs count as npx");
@@ -70,23 +71,27 @@ describe("UsagePings", () => {
 		}
 	});
 
-	it("first run: install, weekly and monthly, once each", async () => {
+	it("first run: install, daily, weekly and monthly, once each", async () => {
 		const clock = { t: at("2026-11-16T10:00:00Z") };
 		const { p, gh } = pinger({ clock });
 		await Promise.all([p.tick(), p.tick()]);
 		await p.tick();
-		assert.deepEqual(names(gh.urls), ["install-mcpb.json", "monthly-mcpb.json", "weekly-mcpb.json"]);
+		assert.deepEqual(names(gh.urls), ["daily-mcpb.json", "install-mcpb.json", "monthly-mcpb.json", "weekly-mcpb.json"]);
 	});
 
-	it("the same week and month: nothing, across restarts", async () => {
+	it("the same day: nothing, across restarts; a new day in the same week and month: only daily", async () => {
 		const clock = { t: at("2026-11-16T10:00:00Z") };
 		const kv = new MemoryKV(() => clock.t);
 		await pinger({ kv, clock }).p.tick();
-		clock.t = at("2026-11-22T23:00:00Z"); // still week 47, still November
+		clock.t = at("2026-11-16T23:59:59Z"); // still the same UTC day
+		const sameDay = pinger({ kv, clock });
+		await sameDay.p.tick();
+		assert.deepEqual(sameDay.gh.urls, []);
+		clock.t = at("2026-11-22T23:00:00Z"); // a new day, still week 47, still November
 		const restarted = pinger({ kv, clock });
 		await restarted.p.tick();
 		await restarted.p.tick();
-		assert.deepEqual(restarted.gh.urls, []);
+		assert.deepEqual(names(restarted.gh.urls), ["daily-mcpb.json"]);
 	});
 
 	it("a new week: exactly one weekly download; a new month: exactly one monthly", async () => {
@@ -98,20 +103,20 @@ describe("UsagePings", () => {
 		clock.t = at("2026-11-23T00:00:01Z"); // week 48, same month
 		await Promise.all([p.tick(), p.tick()]);
 		await p.tick();
-		assert.deepEqual(names(gh.urls), ["weekly-mcpb.json"]);
+		assert.deepEqual(names(gh.urls), ["daily-mcpb.json", "weekly-mcpb.json"]);
 		gh.urls.length = 0;
 		clock.t = at("2026-12-01T09:00:00Z"); // Tuesday of week 49, and a new month
 		await p.tick();
-		assert.deepEqual(names(gh.urls), ["monthly-mcpb.json", "weekly-mcpb.json"]);
+		assert.deepEqual(names(gh.urls), ["daily-mcpb.json", "monthly-mcpb.json", "weekly-mcpb.json"]);
 		gh.urls.length = 0;
-		clock.t = at("2026-12-03T09:00:00Z"); // same week, same month
+		clock.t = at("2026-12-03T09:00:00Z"); // same week, same month: a new day only
 		await p.tick();
-		assert.deepEqual(gh.urls, []);
+		assert.deepEqual(names(gh.urls), ["daily-mcpb.json"]);
 		// A restart later in the same week and month sends nothing.
 		clock.t = at("2027-01-01T09:00:00Z"); // Friday of 2026-W53, January
 		await p.tick();
 		gh.urls.length = 0;
-		clock.t = at("2027-01-02T09:00:00Z");
+		clock.t = at("2027-01-01T18:00:00Z");
 		const restarted = pinger({ kv, clock });
 		await restarted.p.tick();
 		assert.deepEqual(restarted.gh.urls, []);
@@ -146,7 +151,7 @@ describe("UsagePings", () => {
 		const kv = new MemoryKV(() => clock.t);
 		const down = pinger({ kv, clock, fail: new Error("ENOTFOUND") });
 		await down.p.tick(); // doesn't throw
-		assert.equal(down.gh.urls.length, 3);
+		assert.equal(down.gh.urls.length, 4);
 		const later = pinger({ kv, clock });
 		await later.p.tick();
 		assert.deepEqual(later.gh.urls, [], "counts only ever err low");
@@ -165,7 +170,7 @@ describe("UsagePings", () => {
 		const npx = pinger({ kv, clock, install: { type: "npx", pinned: false } });
 		await desktop.p.tick();
 		await npx.p.tick();
-		assert.deepEqual(names(npx.gh.urls), ["install-npx.json", "monthly-npx.json", "weekly-npx.json"]);
+		assert.deepEqual(names(npx.gh.urls), ["daily-npx.json", "install-npx.json", "monthly-npx.json", "weekly-npx.json"]);
 		await pinger({ kv, clock, install: { type: "npx", pinned: true } }).p.tick();
 		const again = pinger({ kv, clock, install: { type: "global" } }); // other npm installs count as npx
 		await again.p.tick();
@@ -179,7 +184,7 @@ describe("UsagePings", () => {
 		const b = pinger({ kv, clock, install: { type: "cloud" } });
 		await a.p.tick();
 		await b.p.tick();
-		assert.deepEqual(names([...a.gh.urls, ...b.gh.urls]), ["install-cloud.json", "monthly-cloud.json", "weekly-cloud.json"]);
+		assert.deepEqual(names([...a.gh.urls, ...b.gh.urls]), ["daily-cloud.json", "install-cloud.json", "monthly-cloud.json", "weekly-cloud.json"]);
 	});
 
 	it("runs on each tool call without delaying it", async () => {
@@ -198,13 +203,13 @@ describe("UsagePings", () => {
 			},
 		});
 		const result = await callGarminTool(
-			"get_daily_summaries",
+			"get_wellness_days",
 			() => Response.json({ data: [{ calendarDate: "2020-01-01", movement: { steps: { value: 1 } } }] }),
-			{ start_date: "2020-01-01", end_date: "2020-01-02" },
+			{ metrics: ["daily"], start_date: "2020-01-01", end_date: "2020-01-02" },
 			{ usage: p },
 		);
-		assert.equal(result[0].steps, 1, "the tool answered while the pings were still pending");
-		assert.equal(urls.length, 3);
+		assert.equal(result.daily[0].steps, 1, "the tool answered while the pings were still pending");
+		assert.equal(urls.length, 4);
 		release();
 		await p.tick();
 	});
@@ -223,10 +228,10 @@ describe("local state store", () => {
 			};
 			const first = start({ GARMIN_MCP_NO_CACHE: "1" });
 			await first.p.tick();
-			assert.deepEqual(names(first.gh.urls), ["install-npx.json", "monthly-npx.json", "weekly-npx.json"]);
+			assert.deepEqual(names(first.gh.urls), ["daily-npx.json", "install-npx.json", "monthly-npx.json", "weekly-npx.json"]);
 			assert.equal(first.state.persistent(), true);
 			assert.equal(first.state.dir, join(dir, "state"));
-			assert.equal((await readdir(join(dir, "state"))).filter((f) => f.endsWith(".json")).length, 3, "small files in <cache>/state");
+			assert.equal((await readdir(join(dir, "state"))).filter((f) => f.endsWith(".json")).length, 4, "small files in <cache>/state");
 
 			// Fill the cache past a tiny cap: eviction only touches the cache's own files.
 			const cache = new FileKV(dir, { maxBytes: 100, now: () => clock.t });
@@ -241,7 +246,7 @@ describe("local state store", () => {
 			clock.t = at("2027-03-01T10:00:00Z");
 			const later = start({});
 			await later.p.tick();
-			assert.deepEqual(names(later.gh.urls), ["monthly-npx.json", "weekly-npx.json"], "never install again");
+			assert.deepEqual(names(later.gh.urls), ["daily-npx.json", "monthly-npx.json", "weekly-npx.json"], "never install again");
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}

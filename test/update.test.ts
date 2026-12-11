@@ -166,7 +166,7 @@ describe("UpdateCheck", () => {
 		const { u, gh } = checker({ clock, latest: "1.4.0" });
 		await u.refresh();
 		clock.t += 26 * 3600;
-		await callGarminTool("get_daily_summaries", () => Response.json({ data: [] }), { start_date: "2020-01-01", end_date: "2020-01-02" }, { update: u });
+		await callGarminTool("get_wellness_days", () => Response.json({ data: [] }), { metrics: ["daily"], start_date: "2020-01-01", end_date: "2020-01-02" }, { update: u });
 		await u.refresh(); // joins the one the tool call started
 		assert.equal(gh.urls.length, 2);
 	});
@@ -358,22 +358,23 @@ describe("detectInstall", () => {
 });
 
 describe("the notice in tool results", () => {
+	// search_activities answers with a list, so it shows how a list result is wrapped.
 	const settings = (url: URL) =>
-		url.pathname.includes("dailysummaries")
-			? Response.json({ data: [{ calendarDate: "2020-01-01", movement: { steps: { value: 1234 } } }] })
+		url.pathname.includes("search/activities")
+			? Response.json([{ activityId: 1234, activityName: "Run", startTimeLocal: "2020-01-01 07:00:00" }])
 			: new Response("unexpected", { status: 500 });
 
 	it("goes first in the first result, and not in the next", async () => {
 		const { u } = checker({ latest: "1.5.0" });
 		await u.refresh();
 		const args = { start_date: "2020-01-01", end_date: "2020-01-02" };
-		const first = await callGarminTool("get_daily_summaries", settings, args, { update: u });
+		const first = await callGarminTool("search_activities", settings, args, { update: u });
 		assert.deepEqual(Object.keys(first), ["update_available", "result"], "a list result is wrapped");
 		assert.equal(first.update_available.latest, "1.5.0");
 		assert.equal(first.update_available.note, "Mention this to the user once, briefly, then answer their question.");
-		const second = await callGarminTool("get_daily_summaries", settings, args, { update: u });
-		assert.ok(Array.isArray(second) && second[0].steps === 1234, "unchanged shape once shown");
-		assert.equal(first.result[0].steps, 1234);
+		const second = await callGarminTool("search_activities", settings, args, { update: u });
+		assert.ok(Array.isArray(second) && second[0].activityId === 1234, "unchanged shape once shown");
+		assert.equal(first.result[0].activityId, 1234);
 	});
 
 	it("is added to the server instructions when already known", async () => {

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { ACTIVITY_TYPES_PATH } from "../src/activities.ts";
 import { type Analysis, ANALYSIS_VERSION, analysisCacheName, type Effort } from "../src/analysis.ts";
 import { GarminApiError } from "../src/garmin.ts";
 import { loadMany, personalBests, racePredictions, riegel, type RunEntry } from "../src/records.ts";
 import { buildFit, buildZip, steadyRun } from "./fit-fixture.ts";
 import { MemoryKV } from "../src/memory-kv.ts";
-import { callGarminTool } from "./tool-harness.ts";
+import { activityTypesFixture, callGarminTool } from "./tool-harness.ts";
 
 const LABELS: Record<number, string> = { 1000: "1 km", 5000: "5 km", 10000: "10 km", 21097.5: "half marathon", 42195: "marathon" };
 
@@ -228,6 +229,7 @@ describe("get_personal_bests tool", () => {
 					const start = Number(url.searchParams.get("start"));
 					return Response.json(list.slice(start, start + Number(url.searchParams.get("limit"))));
 				}
+				if (url.pathname === ACTIVITY_TYPES_PATH) return Response.json(activityTypesFixture);
 				downloads.push(url.pathname);
 				return new Response(zip);
 			},
