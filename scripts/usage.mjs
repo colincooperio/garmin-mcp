@@ -6,10 +6,16 @@
 // stats/downloads.csv on the "stats" branch. This fetches that branch and
 // works out, per install type (mcpb, npx, cloud) and in total:
 //
-//   DAU  daily increase in latest-<type>.json   (the once-a-day update check)
+//   DAU  daily increase in daily-<type>.json    (sent once per UTC day since 2.0.0)
 //   WAU  increase in weekly-<type>.json per ISO week
 //   MAU  increase in monthly-<type>.json per calendar month
 //   new installs: install-<type>.json (once ever per install)
+//
+// Until there's any daily-* data, the daily table shows latest-<type>.json
+// instead: the once-a-day update check, from every version since 1.4.0 plus
+// anything else fetching that public file. That's update checks per day, not
+// users (it can exceed MAU, which only 1.4.2+ sends), so it never goes in the
+// summary line or DAU/MAU. Those use daily-* once it covers a full month.
 //
 // Counts are summed across all releases, because a new release mid-period
 // splits that period's downloads between two tags. A snapshot dated D is
@@ -35,7 +41,7 @@ import { promisify } from "node:util";
 import { periodKey } from "../src/update.ts";
 
 export const TYPES = ["mcpb", "npx", "cloud"];
-const PING = /^(latest|weekly|monthly|install)-(mcpb|npx|cloud)\.json$/;
+const PING = /^(latest|daily|weekly|monthly|install)-(mcpb|npx|cloud)\.json$/;
 const MCPB = "garmin-mcp.mcpb";
 const HOUR = 3600;
 /** A day's window counts as a full day within this many hours of 24. */
@@ -184,7 +190,13 @@ export function buildReport(rows, { days = 14, weeks = 8, now = Date.now() / 100
 	const age = now - newest.at;
 	const stale = age > STALE_HOURS * HOUR ? { at: newest.at, hours: Math.floor(age / HOUR) } : undefined;
 
-	// DAU: the last `days` days (a day ends at the next day's snapshot).
+	// daily-* (real DAU) from the first snapshot that has it; before any, latest-* (update checks).
+	const hasDaily = (snap) => !!snap && [...snap.counts.keys()].some((k) => ping("daily", "total")(k.split("\t")[1]));
+	const dailySince = dates.find((d) => hasDaily(snaps.get(d)));
+	const dailySource = dailySince ? "daily" : "latest";
+	const dayValues = (a, b) => (dailySource === "latest" ? perType("latest", a, b) : hasDaily(a) ? perType("daily", a, b) : undefined);
+
+	// The last `days` days (a day ends at the next day's snapshot).
 	const daily = [];
 	for (let i = days; i >= 1; i--) {
 		const day = addDays(latest, -i);
@@ -193,7 +205,7 @@ export function buildReport(rows, { days = 14, weeks = 8, now = Date.now() / 100
 		const b = snaps.get(addDays(day, 1));
 		const hours = a && b ? (b.at - a.at) / HOUR : undefined;
 		const partial = hours !== undefined && Math.abs(hours - 24) > DAY_SLACK_HOURS;
-		daily.push({ period: day, status: partial ? "partial" : "full", hours, values: perType("latest", a, b) });
+		daily.push({ period: day, status: partial ? "partial" : "full", hours, values: dayValues(a, b) });
 	}
 
 	// WAU and .mcpb downloads per ISO week.
@@ -225,23 +237,24 @@ export function buildReport(rows, { days = 14, weeks = 8, now = Date.now() / 100
 		if (m) monthly.push({ period: start.slice(0, 7), status: m.status, values: perType("monthly", m.a, m.b) });
 	}
 
-	// DAU/MAU for the last full month: average DAU over its full days / MAU.
+	// DAU/MAU for the last full month that daily-* covers from its first day: average DAU over its full days / MAU.
 	let ratio;
-	const lastFullMonth = monthly.filter((m) => m.status === "full" && m.values).at(-1);
+	const dailyMonths = dailySince ? monthly.filter((m) => m.status === "full" && m.values && `${m.period}-01` >= dailySince) : [];
+	const lastFullMonth = dailyMonths.at(-1);
 	if (lastFullMonth) {
 		const start = `${lastFullMonth.period}-01`;
 		const end = nextMonth(start);
-		const dayValues = [];
+		const perDay = [];
 		for (let d = start; d < end; d = addDays(d, 1)) {
 			const a = snaps.get(d);
 			const b = snaps.get(addDays(d, 1));
 			if (!a || !b || Math.abs((b.at - a.at) / HOUR - 24) > DAY_SLACK_HOURS) continue;
-			dayValues.push(perType("latest", a, b));
+			perDay.push(perType("daily", a, b));
 		}
-		if (dayValues.length) {
-			ratio = { period: lastFullMonth.period, days: dayValues.length, values: {} };
+		if (perDay.length) {
+			ratio = { period: lastFullMonth.period, days: perDay.length, values: {} };
 			for (const t of [...TYPES, "total"]) {
-				const avg = dayValues.reduce((s, v) => s + v[t], 0) / dayValues.length;
+				const avg = perDay.reduce((s, v) => s + v[t], 0) / perDay.length;
 				ratio.values[t] = lastFullMonth.values[t] ? avg / lastFullMonth.values[t] : undefined;
 			}
 		}
@@ -253,7 +266,8 @@ export function buildReport(rows, { days = 14, weeks = 8, now = Date.now() / 100
 		const p = known.filter((x) => x.status === "full").at(-1) ?? known.filter((x) => fallback.includes(x.status)).at(-1);
 		return p ? { value: p.values.total, label: p.status === "full" ? undefined : p.status } : { value: undefined };
 	};
-	const dau = pick(daily, ["partial"]);
+	// DAU only once daily-* has a full month behind it; update checks never.
+	const dau = dailyMonths.length ? pick(daily, ["partial"]) : { value: undefined };
 	const wau = pick(weekly, ["so far"]);
 	const mau = pick(monthly, ["so far"]);
 	const lastCounts = newest.counts;
@@ -271,7 +285,7 @@ export function buildReport(rows, { days = 14, weeks = 8, now = Date.now() / 100
 			].filter(([, l]) => l),
 		),
 	};
-	return { first, latest, stale, daily, weekly, monthly, mcpbWeekly, ratio, summary };
+	return { first, latest, stale, dailySource, daily, weekly, monthly, mcpbWeekly, ratio, summary };
 }
 
 const show = (n) => (n === undefined ? "n/a" : String(n));
@@ -283,7 +297,7 @@ export function summaryLine(s) {
 	return (
 		`garmin-mcp: Claude Desktop extension downloaded ${show(s.mcpbDownloads)} times; ` +
 		`at least ${show(s.installs)} installs since 1.4.2; ` +
-		`at least ${show(s.dau)} daily${tag(l.dau)}, ${show(s.wau)} weekly${tag(l.wau)} and ${show(s.mau)} monthly${tag(l.mau)} active users.`
+		`at least ${s.dau === undefined ? "" : `${show(s.dau)} daily${tag(l.dau)}, `}${show(s.wau)} weekly${tag(l.wau)} and ${show(s.mau)} monthly${tag(l.mau)} active users.`
 	);
 }
 
@@ -306,13 +320,17 @@ export function formatReport(r) {
 		);
 	}
 	out.push(`Baseline ${r.first}; data to ${r.latest} (snapshots shortly after 00:00 UTC; summed across releases).`, "");
-	out.push(table("Daily active (latest-*.json per day, last 14 days; partial = window not about 24 hours)", r.daily), "");
+	const dailyTitle =
+		r.dailySource === "daily"
+			? "Daily active (daily-*.json per day"
+			: "Update checks/day (latest-*.json: all versions since 1.4.0, not users; no daily-*.json data yet";
+	out.push(table(`${dailyTitle}, last 14 days; partial = window not about 24 hours)`, r.daily), "");
 	out.push(table("Weekly active (weekly-*.json per ISO week)", r.weekly), "");
 	out.push(table("Monthly active (monthly-*.json per month)", r.monthly), "");
 	if (r.ratio) {
 		const pct = (v) => (v === undefined ? "n/a" : `${Math.round(v * 100)}%`);
 		out.push(`DAU/MAU for ${r.ratio.period} (average DAU over ${r.ratio.days} days / MAU): ` + [...TYPES, "total"].map((t) => `${t} ${pct(r.ratio.values[t])}`).join(", "));
-	} else out.push("DAU/MAU: n/a (no full month yet)");
+	} else out.push("DAU/MAU: n/a (needs a full month of daily-*.json, sent since 2.0.0)");
 	out.push("");
 	out.push("garmin-mcp.mcpb downloads per ISO week");
 	const labels = r.mcpbWeekly.map(periodLabel);

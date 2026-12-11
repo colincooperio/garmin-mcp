@@ -43,7 +43,7 @@ describe("npm run usage", () => {
 		assert.deepEqual(rows, [{ date: "2026-11-16", tag: "v1.4.2", asset: "latest-mcpb.json", count: 100, at: Date.parse("2026-11-16T00:00:00Z") / 1000 }]);
 	});
 
-	it("DAU: the daily increase in latest-*, per type and in total, summed across releases", () => {
+	it("no daily-* yet: the daily table is the increase in latest-* (update checks), per type and in total, summed across releases", () => {
 		assert.deepEqual(
 			report.daily.map((d: any) => [d.period, d.values.mcpb, d.values.npx, d.values.cloud, d.values.total]),
 			[
@@ -90,36 +90,67 @@ describe("npm run usage", () => {
 		assert.equal(report.ratio, undefined);
 	});
 
-	it("summary line: totals across releases, latest full day/week, the month so far", () => {
-		assert.deepEqual(report.summary, { mcpbDownloads: 223, installs: 37, dau: 12, wau: 65, mau: 0, labels: { mau: "so far" } });
+	it("summary line: totals across releases, latest full week, the month so far; no DAU from update checks", () => {
+		assert.deepEqual(report.summary, { mcpbDownloads: 223, installs: 37, dau: undefined, wau: 65, mau: 0, labels: { mau: "so far" } });
 		assert.equal(
 			summaryLine(report.summary),
-			"garmin-mcp: Claude Desktop extension downloaded 223 times; at least 37 installs since 1.4.2; at least 12 daily, 65 weekly and 0 monthly (so far) active users.",
+			"garmin-mcp: Claude Desktop extension downloaded 223 times; at least 37 installs since 1.4.2; at least 65 weekly and 0 monthly (so far) active users.",
 		);
 		const text = formatReport(report);
 		assert.match(text, /^2026-W48 \(so far\)/m);
 		assert.ok(text.trimEnd().endsWith(summaryLine(report.summary)));
 	});
 
-	it("a full month: MAU from monthly-*, and DAU/MAU as average DAU over MAU", () => {
+	/** Nov 1 - Dec 2, 2026: 2 cloud deployments a day, 10 active in November (monthly 5 -> 15). */
+	const month = (opts: { daily?: boolean; dailyFrom?: string } = {}) => {
 		const lines = ["date,tag,asset,download_count"];
 		let d = new Date("2026-11-01T00:00:00Z");
 		for (let i = 0; i <= 31; i++) {
 			const date = d.toISOString().slice(0, 10);
-			// 2 cloud deployments check in a day; 10 were active in November (monthly 5 -> 15).
-			lines.push(`${date},v1.4.2,latest-cloud.json,${2 * i}`);
+			lines.push(`${date},v1.4.2,latest-cloud.json,${7 * i}`); // update checks: more than the users
 			lines.push(`${date},v1.4.2,monthly-cloud.json,${date < "2026-12-01" ? 5 + Math.min(i, 10) : 15}`);
+			if (opts.daily && date >= (opts.dailyFrom ?? "")) lines.push(`${date},v2.0.0,daily-cloud.json,${2 * i}`);
 			d = new Date(d.getTime() + 86_400_000);
 		}
-		const r = buildReport(parseCsv(lines.join("\n")));
+		return buildReport(parseCsv(lines.join("\n")));
+	};
+
+	it("a full month of daily-*: MAU from monthly-*, DAU from daily-*, and DAU/MAU as average DAU over MAU", () => {
+		const r = month({ daily: true });
 		const nov = r.monthly.find((m: any) => m.period === "2026-11");
 		assert.equal(nov.status, "full");
 		assert.deepEqual(nov.values, { mcpb: 0, npx: 0, cloud: 10, total: 10 });
+		assert.equal(r.dailySource, "daily");
+		assert.equal(r.daily.at(-1).values.cloud, 2, "daily-*, not the update checks");
 		assert.equal(r.summary.mau, 10);
+		assert.equal(r.summary.dau, 2);
+		assert.match(summaryLine(r.summary), /at least 2 daily, /);
 		assert.equal(r.ratio.period, "2026-11");
 		assert.equal(r.ratio.days, 30);
 		assert.equal(r.ratio.values.cloud, 0.2);
 		assert.equal(r.ratio.values.mcpb, undefined, "no MAU, no ratio");
+		assert.match(formatReport(r), /^Daily active \(daily-\*\.json per day, /m);
+	});
+
+	it("no daily-* yet: the daily table is update checks, labelled as not users, and kept out of the summary and DAU/MAU", () => {
+		const r = month();
+		assert.equal(r.dailySource, "latest");
+		assert.equal(r.daily.at(-1).values.cloud, 7);
+		assert.equal(r.summary.dau, undefined);
+		assert.equal(r.ratio, undefined);
+		const text = formatReport(r);
+		assert.match(text, /^Update checks\/day \(latest-\*\.json: all versions since 1\.4\.0, not users; /m);
+		assert.match(text, /^DAU\/MAU: n\/a \(needs a full month of daily-\*\.json, sent since 2\.0\.0\)$/m);
+		assert.doesNotMatch(summaryLine(r.summary), /daily/);
+	});
+
+	it("daily-* for less than a full month: shown per day, but not yet in the summary or DAU/MAU", () => {
+		const r = month({ daily: true, dailyFrom: "2026-11-10" });
+		assert.equal(r.dailySource, "daily");
+		assert.equal(r.daily.at(-1).values.cloud, 2);
+		assert.equal(r.summary.dau, undefined, "November isn't fully covered");
+		assert.equal(r.ratio, undefined);
+		assert.doesNotMatch(summaryLine(r.summary), /daily/);
 	});
 
 	it("increase: a new release starts from 0, a deleted one never counts negative", () => {
@@ -213,25 +244,37 @@ describe("npm run usage: snapshots at real times", () => {
 		assert.equal(report.ratio, undefined, "DAU/MAU needs a full month");
 	});
 
-	it("summary: the latest full day, and the week and month so far, labelled", () => {
+	it("summary: the week and month so far, labelled; no DAU from update checks", () => {
 		assert.deepEqual(report.summary, {
 			mcpbDownloads: 205 + 12,
 			installs: 21 + 3,
-			dau: 15,
+			dau: undefined,
 			wau: 6,
 			mau: 10,
 			labels: { wau: "so far", mau: "so far" },
 		});
 		assert.equal(
 			summaryLine(report.summary),
-			"garmin-mcp: Claude Desktop extension downloaded 217 times; at least 24 installs since 1.4.2; at least 15 daily, 6 weekly (so far) and 10 monthly (so far) active users.",
+			"garmin-mcp: Claude Desktop extension downloaded 217 times; at least 24 installs since 1.4.2; at least 6 weekly (so far) and 10 monthly (so far) active users.",
 		);
 	});
 
-	it("only a partial day: the summary uses it, labelled", () => {
-		const r = buildReport(parseCsv(csv.split("\n").filter((l) => !/^2026-11-(19|2)/.test(l)).join("\n")), { now: at("2026-11-18T12:00:00Z") });
-		assert.equal(r.summary.dau, 7);
-		assert.match(summaryLine(r.summary), /at least 7 daily \(partial\), 2 weekly \(so far\) and 1 monthly \(so far\) active users\.$/);
+	it("only a partial day of daily-*: the daily table labels it partial; the summary leaves DAU out", () => {
+		const r = buildReport(
+			parseCsv(
+				csv
+					.split("\n")
+					.filter((l) => !/^2026-11-(19|2)/.test(l))
+					.map((l) => l.replace(",latest-", ",daily-"))
+					.join("\n"),
+			),
+			{ now: at("2026-11-18T12:00:00Z") },
+		);
+		assert.equal(r.dailySource, "daily");
+		assert.equal(r.daily.at(-1).status, "partial");
+		assert.equal(r.daily.at(-1).values.total, 7);
+		assert.equal(r.summary.dau, undefined);
+		assert.match(summaryLine(r.summary), /at least 2 weekly \(so far\) and 1 monthly \(so far\) active users\.$/);
 	});
 
 	it("the header, and a warning when the newest snapshot is more than 30 hours old", () => {

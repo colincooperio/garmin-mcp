@@ -85,9 +85,9 @@ The release workflow also attaches, for each install type (`mcpb`, `npx`,
 
 - `latest-<type>.json` (`{"latest": "<version>", "url": "<release url>"}`):
   the update check downloads it once per UTC day (`src/update.ts`);
-- `weekly-<type>.json`, `monthly-<type>.json` and `install-<type>.json`
-  (`{"ok":true}`): downloaded once per ISO week, once per month and once ever
-  (`src/usage.ts`).
+- `daily-<type>.json`, `weekly-<type>.json`, `monthly-<type>.json` and
+  `install-<type>.json` (`{"ok":true}`): downloaded once per UTC day, once per
+  ISO week, once per month and once ever (`src/usage.ts`; daily since 2.0.0).
 
 GitHub's download counts for these are the usage numbers. Unpinned `npx`
 installs (`garmin-mcp@latest`) are told to restart their client; a bare
@@ -104,7 +104,12 @@ npm run usage
 
 It fetches the `stats` branch and prints, per install type and in total:
 daily active installs (last 14 days), weekly (last 8 ISO weeks), monthly,
-DAU/MAU, `.mcpb` downloads per week, and a one-line summary. Counts are summed
+DAU/MAU, `.mcpb` downloads per week, and a one-line summary. Daily active
+comes from `daily-*.json`; until there's any, that table shows
+`latest-*.json` instead, labelled "update checks/day (all versions since
+1.4.0, not users)": the update check runs on every version since 1.4.0 and
+anyone can fetch that public file, so it can exceed MAU. DAU goes in the
+summary line and DAU/MAU only once `daily-*.json` covers a full month. Counts are summed
 across releases, since a new release mid-period splits that period's
 downloads between two tags. A day whose window isn't about 24 hours is marked
 "(partial)"; the running week and month are "(so far)". It warns when the

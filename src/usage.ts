@@ -2,13 +2,16 @@
  * Anonymous usage pings. Alongside the daily update check (update.ts), an
  * install downloads one more tiny static file from the latest GitHub release:
  *
- * - weekly-<mcpb|npx|cloud>.json: on the first start or tool call of each ISO
- *   week (UTC);
+ * - daily-<mcpb|npx|cloud>.json: on the first start or tool call of each UTC
+ *   day (since 2.0.0);
+ * - weekly-<mcpb|npx|cloud>.json: the same, once per ISO week (UTC);
  * - monthly-<mcpb|npx|cloud>.json: the same, once per calendar month (UTC);
  * - install-<mcpb|npx|cloud>.json: once, ever, the first time it runs.
  *
- * GitHub counts downloads per file, so the counts are weekly and monthly
- * active installs and new installs, by type. Nothing else is sent: no ID, no
+ * GitHub counts downloads per file, so the counts are daily, weekly and
+ * monthly active installs and new installs, by type. (The update check's
+ * latest-*.json is also fetched daily, but by every version since 1.4.0 and
+ * by anyone else reading that public file, so it isn't a count of users.) Nothing else is sent: no ID, no
  * query string, no extra header, nothing about the user or their Garmin data.
  *
  * What's been sent is remembered under garmin:usage:* (locally in the state
@@ -28,7 +31,7 @@ export { type Period, periodKey } from "./update.ts";
 const USER_AGENT = "garmin-mcp-update-check";
 const MARKER = "garmin:usage:";
 
-export type Ping = "install" | "weekly" | "monthly";
+export type Ping = "install" | "daily" | "weekly" | "monthly";
 
 export const pingUrl = (ping: Ping, install: Install) => `${RELEASES}/latest/download/${ping}-${assetFor(install)}.json`;
 
@@ -80,6 +83,7 @@ export class UsagePings {
 		const t = this.now();
 		const due: [Ping, string][] = [
 			["install", "installed"],
+			["daily", periodKey("day", t)],
 			["weekly", periodKey("week", t)],
 			["monthly", periodKey("month", t)],
 		];

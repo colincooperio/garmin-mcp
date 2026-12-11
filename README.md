@@ -720,9 +720,11 @@ compact answer is missing it: please [open an issue](CONTRIBUTING.md#reporting-i
   requests are small file downloads from this project's GitHub releases:
   - Once a day, a small version file, so your AI app can tell you (once) when
     there's a new version.
-  - Once a week, once a month, and once when it first runs, another small
-    file. GitHub counts how many times each file is downloaded, which is how I
-    count how many people use garmin-mcp.
+  - Once a day, once a week, once a month, and once when it first runs,
+    another small file. GitHub counts how many times each file is downloaded,
+    which is how I count how many people use garmin-mcp. (The daily version
+    file isn't counted as users: every version since 1.4.0 fetches it, and so
+    can anyone else, since it's public.)
 
   Nothing about you or your Garmin data is sent: no key, no account, no ID,
   just plain downloads, so GitHub sees the IP address they come from (your
