@@ -438,6 +438,13 @@ heart rate. This server does the heavy lifting itself:
   on the nights the clocks change. Every time comes back as your local
   `YYYY-MM-DD HH:MM`, worked out from the exact moment and your profile's time
   zone, or from your watch's time zone when you're travelling.
+- **VO2 max history.** Garmin's VO2 max for running/walking and for cycling,
+  back to when your watch first recorded it, with the trend by week or month
+  and your fitness age. The API returns at most a year per request; the server
+  splits longer ranges for you.
+- **Filter by any Garmin sport.** Golf, tennis, open water swimming, or any of
+  the other types in Garmin's own list, by their Garmin key. A typo gets the
+  closest valid keys back (`tenis` suggests `tennis_v2`), not an empty result.
 - **Partial results.** If one source fails (say HRV for a night), the rest still
   comes back with a short note, so the model doesn't retry everything.
 - **Caching.** Data at least 3 days old has settled, so it's cached for 7 days,
@@ -468,8 +475,8 @@ heart rate. This server does the heavy lifting itself:
 ## Tools
 
 All tools are read-only. Ranges can be up to 92 days (366 for the
-`summarize_*` tools). Every range tool also takes `period`, and single-day
-tools take `today` or `yesterday`. For the `summarize_*` tools, a `start_date`
+`summarize_*` tools, 10 years for `get_fitness`). Every range tool also takes
+`period`, and single-day tools take `today` or `yesterday`. For the `summarize_*` tools, a `start_date`
 on its own means "since then": the range ends today.
 
 ### By sport
@@ -483,6 +490,13 @@ Health and recovery tools work whatever you do. For activities, you get:
 | Cycling, including e-bikes | Also speed, splits, best efforts, drift, power, and IF and TSS if you give your FTP |
 | Strength | Also sets, reps, weight and volume per exercise, top sets and estimated 1RM |
 | Swimming, rowing and others | Pool swims: totals and the watch's laps. Open-water swims with GPS: splits and best efforts. Rowing: splits, best efforts, and first- vs second-half drift (speed and heart rate). |
+
+`activity_type` takes any of Garmin's 16 top-level types (running, cycling,
+swimming, walking, hiking, fitness_equipment, racket_sports, water_sports and
+so on) or any narrower sport; `activity_subtype` takes any subtype, such as
+trail_running, road_biking or golf. The list comes from Garmin, so new sports
+work as soon as Garmin adds them. Sports Garmin has replaced with a `_v2` key,
+such as tennis and rowing, map to the new key automatically.
 
 Some tools are built around running because pace, splits and race times suit it.
 They say so below.
@@ -786,6 +800,9 @@ cut a release.
   FIT file in the server and returns only derived tables (`get_strength_progress`
   adds the sets you logged); the file, samples and positions never reach the model. Manual entries and GPX/TCX imports have no
   FIT data, so the tool says so instead.
+- **Cycling VO2 max needs rides with power and heart rate.** Garmin only
+  estimates it from rides recorded with a power meter (or a smart trainer) and
+  a heart-rate sensor; rides from a bike computer without power have none.
 - **Rate limits unpublished.** Garmin hasn't published Personal API rate
   limits. A 429 comes back as a clear tool error.
 

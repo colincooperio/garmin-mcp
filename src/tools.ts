@@ -532,21 +532,21 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 		stress: {
 			path: (s, e) => ({ path: `/usersummary-service/stats/stress/daily/${s}/${e}` }),
 			chunkDays: 28,
-			line: "stress: per day, overallStressLevel (Garmin's 0-100 score) and high/medium/low/rest durations in seconds, as Garmin returns them.",
+			line: "stress: per day, overallStressLevel (Garmin's 0-100 score) and high/medium/low/rest durations in seconds.",
 		},
 		steps: {
 			path: (s, e) => ({ path: `/usersummary-service/stats/steps/daily/${s}/${e}` }),
 			chunkDays: 28,
-			line: "steps: per day, totalSteps, totalDistance (metres) and stepGoal, as Garmin returns them.",
+			line: "steps: per day, totalSteps, totalDistance (metres) and stepGoal.",
 		},
 		hydration: {
 			path: (s, e) => ({ path: `/usersummary-service/stats/hydration/daily/${s}/${e}` }),
 			chunkDays: 31,
-			line: "hydration: water intake the user logged, as Garmin returns it; usually empty, since Garmin records only what's logged (daily has hydration_ml too).",
+			line: "hydration: water intake the user logged; usually empty, since Garmin records only what's logged (daily has hydration_ml too).",
 		},
 		wellness_activities: {
 			path: (s, e) => ({ path: `/wellnessactivity-service/activity/summary/range/${s}/${e}` }),
-			line: "wellness_activities: Garmin's all-day movement records, kept apart from recorded workouts, as Garmin sends them; often empty.",
+			line: "wellness_activities: Garmin's all-day movement records, kept apart from recorded workouts; often empty.",
 		},
 	} satisfies Record<string, WellnessMetric>;
 	type WellnessMetricName = keyof typeof WELLNESS_METRICS;
@@ -557,11 +557,11 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 		{
 			title: "Wellness day by day",
 			description:
-				"Day-by-day wellness data over a range, one set of rows per metric asked for (up to 4 per call), fetched in parallel. Metrics:\n" +
+				"Day-by-day wellness data over a range, one set of rows per metric asked for (up to 4 per call). Metrics:\n" +
 				Object.values(WELLNESS_METRICS)
 					.map((m: WellnessMetric) => `- ${m.line}`)
 					.join("\n") +
-				`\nUp to ${MAX_RANGE_DAYS} days per call: pass a period (e.g. last_7_days, last_30_days, this_month) or start_date/end_date. ` +
+				`\nUp to ${MAX_RANGE_DAYS} days per call: pass a period or start_date/end_date. ` +
 				"detail='full' returns Garmin's raw records for daily, sleep and body_battery. One metric failing doesn't fail the call: it's listed in unavailable. " +
 				"For one night or intraday readings use get_wellness_day; for averages over weeks or months use summarize_wellness; for VO2 max use get_fitness.",
 			inputSchema: range.extend({
@@ -799,7 +799,7 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 			.regex(/^[A-Za-z0-9_]+$/)
 			.optional()
 			.describe(
-				"Any Garmin activity subtype key, e.g. trail_running, road_biking, strength_training, golf, tennis, rowing, open_water_swimming. Works without activity_type.",
+				"Any Garmin activity subtype key, e.g. trail_running, road_biking, strength_training. Works without activity_type.",
 			),
 		event_type: z
 			.enum(["race", "training", "recreation", "fitness", "specialEvent", "uncategorized"])
@@ -871,7 +871,6 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 			title: "Search activities",
 			description:
 				"List individual recorded activities (runs, rides, swims, strength, etc.) with the activity_id needed for get_activity and get_activity_analysis. " +
-				"Filter by date, type, race, distance, duration, elevation gain, name text or a lat/long box. " +
 				"For totals, averages or trends over weeks/months, use summarize_activities instead: it is far smaller. " +
 				"Default detail='compact' returns key stats only (startTimeLocal as local 'YYYY-MM-DD HH:MM', distance m, duration/movingDuration s, averageSpeed/maxSpeed m/s, HR, elevation, calories, cadence, power, training effect). " +
 				"Use detail='full' only when a field you need is missing, and with a small limit. " +

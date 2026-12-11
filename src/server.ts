@@ -7,7 +7,7 @@ import { registerGarminPrompts } from "./prompts.ts";
 import { registerGarminTools, type ToolOptions } from "./tools.ts";
 
 /** Reported to clients as serverInfo.version. Must match package.json (test/version.test.ts). */
-export const SERVER_VERSION = "1.6.0";
+export const SERVER_VERSION = "2.0.0";
 
 const INSTRUCTIONS =
 	"Read-only access to the user's own Garmin Connect data. Dates are the user's local calendar dates (YYYY-MM-DD). " +
@@ -44,6 +44,12 @@ export function createGarminServer(makeClient: () => GarminClient, options: Tool
 		{ instructions: updateLine ? `${INSTRUCTIONS} ${updateLine}` : INSTRUCTIONS },
 	);
 
+	// Every input schema would otherwise start with "$schema": "https://json-schema.org/draft/2020-12/schema"
+	// (57 characters a tool). The MCP spec already assumes that draft, and models don't need it.
+	const register = server.registerTool.bind(server);
+	server.registerTool = ((name: string, config: { inputSchema?: unknown }, cb: unknown) =>
+		(register as (...a: unknown[]) => unknown)(name, { ...config, inputSchema: withoutDraftKey(config.inputSchema) }, cb)) as typeof server.registerTool;
+
 	let client: GarminClient | undefined;
 	registerGarminTools(server, () => {
 		client ??= makeClient();
@@ -51,4 +57,22 @@ export function createGarminServer(makeClient: () => GarminClient, options: Tool
 	}, options);
 	registerGarminPrompts(server);
 	return server;
+}
+
+type StandardJson = { input: (o: unknown) => Record<string, unknown>; output: (o: unknown) => Record<string, unknown> };
+
+/** The same schema (same validation), listed without its "$schema" key. */
+function withoutDraftKey<T>(schema: T): T {
+	const std = (schema as { "~standard"?: { jsonSchema?: StandardJson } } | undefined)?.["~standard"];
+	if (!std?.jsonSchema) return schema;
+	const json = std.jsonSchema;
+	const drop = (o: Record<string, unknown>) => {
+		const { $schema: _, ...rest } = o;
+		return rest;
+	};
+	Object.defineProperty(schema, "~standard", {
+		configurable: true,
+		value: { ...std, jsonSchema: { input: (o: unknown) => drop(json.input(o)), output: (o: unknown) => drop(json.output(o)) } },
+	});
+	return schema;
 }
