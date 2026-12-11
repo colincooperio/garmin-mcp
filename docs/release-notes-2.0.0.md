@@ -18,11 +18,14 @@
   Each makes exactly the Garmin requests the old tools made and returns the same data; a test checks every old tool against its replacement.
 - **Tool definitions are 24% smaller** (39,119 → 29,764 characters), so less of every conversation goes on loading them.
 
+## Privacy
+- **A daily usage ping.** Installs now also download a tiny `daily-<type>.json` file from the latest GitHub release once per UTC day, alongside the existing weekly, monthly and install files. Same rules as those: no ID, nothing about you or your Garmin data, just a plain download that GitHub counts, and it's off whenever the update check is off. Until now the daily user count came from the daily update check, which every version since 1.4.0 makes and anyone can fetch, so it counted update checks rather than users. The daily ping makes it a real count.
+
 ## Fixed
 - **Filtering by tennis or rowing found nothing.** Garmin replaced those keys with `tennis_v2` and `rowing_v2`, and the old keys silently match no activities. They now map to the new keys automatically.
 
 ## If you used tool names
-Prompts, notes or scripts that name a removed tool need the new name:
+18 tools were removed: 8 are now `get_wellness_days`, 6 are now `get_wellness_day`, and `get_fitness_age`, `get_weight_goals`, `compare_activities` and `get_activity_workouts` were folded into `get_fitness`, `get_weight` and `get_activity`. Prompts, notes or scripts that name one need the new name. `get_weight` and `get_activity` are still there but take or return something different, so they're listed too (marked *kept*):
 
 | 1.6.0 | 2.0.0 |
 | --- | --- |
@@ -40,10 +43,10 @@ Prompts, notes or scripts that name a removed tool need the new name:
 | `get_spo2` | `get_wellness_day` with `metric: "spo2"` |
 | `get_nutrition` | `get_wellness_day` with `metric: "nutrition"` |
 | `get_menstrual_cycle` | `get_wellness_day` with `metric: "menstrual_cycle"` |
-| `get_weight` | `get_weight`: the measurements are now under `measurements` |
+| `get_weight` (*kept*) | `get_weight`: the measurements are now under `measurements` |
 | `get_weight_goals` | `get_weight`: the goal is under `goal` |
 | `get_fitness_age` | `get_fitness`: fitness age is under `fitness_age` |
-| `get_activity` (`activity_id`) | `get_activity` with `activity_ids: ["<id>"]` |
+| `get_activity` (*kept*, `activity_id`) | `get_activity` with `activity_ids: ["<id>"]` |
 | `compare_activities` | `get_activity` with 2-5 `activity_ids` |
 | `get_activity_workouts` | `get_activity` with `include_workout: true` |
 
