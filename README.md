@@ -81,7 +81,7 @@ what 10k time recent runs point to.
 | Garmin key stored only on your computer                 |  ✅   |       |
 | Nothing listening on the network                        |  ✅   |       |
 | Free to run                                             |  ✅   |  ✅   |
-| All 30 tools and 7 prompts                              |  ✅   |  ✅   |
+| All 17 tools and 7 prompts                              |  ✅   |  ✅   |
 
 ### Still deciding?
 
@@ -508,19 +508,14 @@ These answer common questions in one call with a small response:
 
 Compact by default; pass `detail: "full"` for Garmin's raw data.
 
-| Tool                                                                                 | Data                                                                                                                                       |
-| ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `get_daily_summaries`                                                                | One row per day: steps, calories, HR, intensity minutes, stress, Body Battery                                                              |
-| `get_sleep_summaries` / `get_sleep`                                                  | Sleep hours by stage, score, HR, respiration, SpO2, sleep need and what drove it, over a range or for one night                            |
-| `get_hrv_summaries` / `get_hrv`                                                      | HRV over a range, or one night's readings                                                                                                  |
-| `get_body_battery`, `get_stress`, `get_steps`                                        | Daily series over a range (Body Battery includes the day's key readings)                                                                   |
-| `get_heart_rate`                                                                     | One day, as hourly min/avg/max, plus every reading in a `from`/`to` window if given                                                        |
-| `get_spo2`                                                                           | Single-day detail                                                                                                                          |
-| `get_weight`, `get_weight_goals`, `get_hydration`, `get_wellness_activity_summaries` | Ranges                                                                                                                                     |
-| `search_activities`                                                                  | Individual activities, filterable by type, subtype, race, distance, duration, elevation gain, name and area, sortable by distance or speed |
-| `get_activity`, `get_activity_workouts`                                              | One activity in detail                                                                                                                     |
-| `get_nutrition`, `get_menstrual_cycle`                                               | Single-day detail                                                                                                                          |
-| `get_profile`                                                                        | Units, time zone and heart-rate zones                                                                                                      |
+| Tool                                    | Data                                                                                                                                                                                                                                                                                                                             |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_wellness_days`                     | Day-by-day rows over a range, up to 4 metrics per call: `daily` (steps, calories, HR, intensity minutes, stress, Body Battery), `sleep` (hours by stage, score, HR, respiration, SpO2, sleep need and what drove it), `hrv`, `body_battery` (with the day's key readings), `stress`, `steps`, `hydration`, `wellness_activities` |
+| `get_wellness_day`                      | One day for one metric: `sleep`, `hrv` (the night's readings), `heart_rate` (hourly min/avg/max, plus every reading in a `from`/`to` window if given), `spo2`, `nutrition`, `menstrual_cycle`                                                                                                                                    |
+| `get_weight`                            | Measurements over a range, plus the weight goal in effect                                                                                                                                                                                                                                                                        |
+| `search_activities`                     | Individual activities, filterable by type, subtype, race, distance, duration, elevation gain, name and area, sortable by distance or speed                                                                                                                                                                                       |
+| `get_activity`, `get_activity_workouts` | One activity in detail                                                                                                                                                                                                                                                                                                           |
+| `get_profile`                           | Units, time zone and heart-rate zones                                                                                                                                                                                                                                                                                            |
 
 Together these cover every endpoint in
 [Garmin's Personal API spec](https://developer.garmin.com/gc-developer-program/personal/swagger-docs/),

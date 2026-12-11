@@ -198,12 +198,12 @@ describe("UsagePings", () => {
 			},
 		});
 		const result = await callGarminTool(
-			"get_daily_summaries",
+			"get_wellness_days",
 			() => Response.json({ data: [{ calendarDate: "2020-01-01", movement: { steps: { value: 1 } } }] }),
-			{ start_date: "2020-01-01", end_date: "2020-01-02" },
+			{ metrics: ["daily"], start_date: "2020-01-01", end_date: "2020-01-02" },
 			{ usage: p },
 		);
-		assert.equal(result[0].steps, 1, "the tool answered while the pings were still pending");
+		assert.equal(result.daily[0].steps, 1, "the tool answered while the pings were still pending");
 		assert.equal(urls.length, 3);
 		release();
 		await p.tick();

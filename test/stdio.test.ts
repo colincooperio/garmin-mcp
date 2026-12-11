@@ -82,8 +82,8 @@ describe("stdio server", () => {
 
 	it("returns a tool error for an over-long range and keeps serving", async () => {
 		const res = await client.request("tools/call", {
-			name: "get_stress",
-			arguments: { start_date: "2025-01-01", end_date: "2026-11-01" },
+			name: "get_wellness_days",
+			arguments: { metrics: ["stress"], start_date: "2025-01-01", end_date: "2026-11-01" },
 		});
 		assert.equal(res.result?.isError, true);
 

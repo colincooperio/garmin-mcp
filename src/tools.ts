@@ -237,12 +237,6 @@ export const PERSONAL_BESTS_LIMITS: LoadLimits = {
 export function registerGarminTools(server: McpServer, garmin: () => GarminClient, options: ToolOptions = {}) {
 	const run = (fn: () => Promise<unknown>) => runTool(fn, options.update, options.usage);
 	type Req = { path: string; params?: Record<string, string> };
-	type RangeOpts = {
-		/** Garmin's own per-call limit for this endpoint; longer ranges are split and fetched in parallel. */
-		chunkDays?: number;
-		/** Default (compact) shaping, given the user's time zone; detail: "full" skips it. */
-		compact?: (payload: unknown, timeZone?: string) => unknown;
-	};
 
 	// Profile settings (time zone) are fetched only when a relative date is used, and cached for a day.
 	let settingsPromise: Promise<Record<string, unknown>> | undefined;
@@ -368,61 +362,6 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 			return undefined;
 		}
 	};
-
-	const rangeTool = (
-		name: string,
-		title: string,
-		description: string,
-		path: (s: string, e: string) => Req,
-		opts: RangeOpts = {},
-	) =>
-		server.registerTool(
-			name,
-			{
-				title,
-				description,
-				inputSchema: opts.compact ? range.extend({ detail: detailParam }) : range,
-				annotations: { ...READ_ONLY, title },
-			},
-			(args: DateArgs & { detail?: "compact" | "full" }) =>
-				run(async () => {
-					const [s, e] = await resolveDates(args);
-					const { data, failed } = await fetchRange(path, s, e, opts.chunkDays);
-					// Tools with a compact shape keep detail='full' as Garmin's raw payload;
-					// the rest are returned as Garmin sends them, with times made local.
-					const shaped =
-						opts.compact && args.detail === "full"
-							? data
-							: opts.compact
-								? opts.compact(data, await userTimeZone())
-								: localizeTimes(data, undefined, await userTimeZone());
-					return failed.length ? { data: shaped, unavailable: failed } : shaped;
-				}),
-		);
-
-	const dayTool = (
-		name: string,
-		title: string,
-		description: string,
-		path: (d: string) => Req,
-		compact?: (payload: Record<string, unknown>, timeZone?: string) => unknown,
-	) =>
-		server.registerTool(
-			name,
-			{
-				title,
-				description,
-				inputSchema: compact ? day.extend({ detail: detailParam }) : day,
-				annotations: { ...READ_ONLY, title },
-			},
-			(args: { date: string; detail?: "compact" | "full" }) =>
-				run(async () => {
-					const req = path(await resolveDay(args.date));
-					const data = await garmin().get(req.path, req.params);
-					if (!compact) return localizeTimes(data, undefined, await userTimeZone());
-					return args.detail !== "full" && isObj(data) ? compact(data, await userTimeZone()) : data;
-				}),
-		);
 
 	const each = (fn: (r: Record<string, unknown>, timeZone?: string) => unknown) => (payload: unknown, timeZone?: string) =>
 		Array.isArray(payload) ? payload.filter(isObj).map((r) => fn(r, timeZone)) : payload;
@@ -552,13 +491,182 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 			}),
 	);
 
-	rangeTool(
-		"get_daily_summaries",
-		"Daily summaries",
-		"One flat row per day: steps, distance, floors, calories, resting/min/max HR, intensity minutes, stress, Body Battery, respiration, SpO2, hydration. " +
-			"For trends over more than a few weeks use summarize_wellness instead.",
-		DAILY,
-		{ chunkDays: 365, compact: (p) => dailySummaryRows(p).map(compactDailySummary) },
+	// -- Wellness data: day by day over a range, or one day in detail
+	const localTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM (24-hour)");
+	type WellnessMetric = {
+		path: (s: string, e: string) => Req;
+		/** Garmin's own per-call limit for this endpoint (default MAX_RANGE_DAYS). */
+		chunkDays?: number;
+		/** Compact rows; without one, rows are Garmin's, with times made local, whatever detail is. */
+		compact?: (payload: unknown, timeZone?: string) => unknown;
+		/** One line of the tool description: what a row holds. */
+		line: string;
+	};
+	const WELLNESS_METRICS = {
+		daily: {
+			path: DAILY,
+			chunkDays: 365,
+			compact: (p) => dailySummaryRows(p).map(compactDailySummary),
+			line: "daily: one flat row per day: steps, distance, floors, calories, resting/min/max HR, intensity minutes, stress, Body Battery, respiration, SpO2, hydration.",
+		},
+		sleep: {
+			path: SLEEP,
+			chunkDays: 31,
+			compact: each(compactSleep),
+			line:
+				"sleep: one row per night, filed under the date the user woke up: start_local/end_local; hours of sleep, deep, light, REM, awake and naps; " +
+				"sleep score with quality and factor ratings; average HR, stress and respiration; SpO2; sleep need vs baseline with what drove it; Garmin's insights.",
+		},
+		hrv: {
+			path: HRV,
+			line: "hrv: per night, overnight HRV average, 5-minute high, 7-day average, baseline band and status.",
+		},
+		body_battery: {
+			path: (s, e) => ({ path: "/wellness-service/wellness/bodyBattery/reports/daily", params: { startDate: s, endDate: e } }),
+			chunkDays: 31,
+			compact: each(compactBodyBattery),
+			line:
+				"body_battery: Garmin's 0-100 energy estimate per day: charged, drained, highest and lowest; about 6 key readings a day and the events that moved it, in local time; Garmin's end-of-day feedback.",
+		},
+		stress: {
+			path: (s, e) => ({ path: `/usersummary-service/stats/stress/daily/${s}/${e}` }),
+			chunkDays: 28,
+			line: "stress: per day, overallStressLevel (Garmin's 0-100 score) and high/medium/low/rest durations in seconds, as Garmin returns them.",
+		},
+		steps: {
+			path: (s, e) => ({ path: `/usersummary-service/stats/steps/daily/${s}/${e}` }),
+			chunkDays: 28,
+			line: "steps: per day, totalSteps, totalDistance (metres) and stepGoal, as Garmin returns them.",
+		},
+		hydration: {
+			path: (s, e) => ({ path: `/usersummary-service/stats/hydration/daily/${s}/${e}` }),
+			chunkDays: 31,
+			line: "hydration: water intake the user logged, as Garmin returns it; usually empty, since Garmin records only what's logged (daily has hydration_ml too).",
+		},
+		wellness_activities: {
+			path: (s, e) => ({ path: `/wellnessactivity-service/activity/summary/range/${s}/${e}` }),
+			line: "wellness_activities: Garmin's all-day movement records, kept apart from recorded workouts, as Garmin sends them; often empty.",
+		},
+	} satisfies Record<string, WellnessMetric>;
+	type WellnessMetricName = keyof typeof WELLNESS_METRICS;
+	const WELLNESS_METRIC_NAMES = Object.keys(WELLNESS_METRICS) as [WellnessMetricName, ...WellnessMetricName[]];
+
+	server.registerTool(
+		"get_wellness_days",
+		{
+			title: "Wellness day by day",
+			description:
+				"Day-by-day wellness data over a range, one set of rows per metric asked for (up to 4 per call), fetched in parallel. Metrics:\n" +
+				Object.values(WELLNESS_METRICS)
+					.map((m: WellnessMetric) => `- ${m.line}`)
+					.join("\n") +
+				`\nUp to ${MAX_RANGE_DAYS} days per call: pass a period (e.g. last_7_days, last_30_days, this_month) or start_date/end_date. ` +
+				"detail='full' returns Garmin's raw records for daily, sleep and body_battery. One metric failing doesn't fail the call: it's listed in unavailable. " +
+				"For one night or intraday readings use get_wellness_day; for averages over weeks or months use summarize_wellness; for VO2 max use get_fitness.",
+			inputSchema: range.extend({
+				metrics: z.array(z.enum(WELLNESS_METRIC_NAMES)).min(1).max(4).describe("Which metrics to return, 1 to 4."),
+				detail: detailParam,
+			}),
+			annotations: { ...READ_ONLY, title: "Wellness day by day" },
+		},
+		(args) =>
+			run(async () => {
+				const [s, e] = await resolveDates(args);
+				const unavailable: string[] = [];
+				const metrics = [...new Set(args.metrics)];
+				const results = await Promise.all(
+					metrics.map(async (name) => {
+						const m: WellnessMetric = WELLNESS_METRICS[name];
+						try {
+							const { data, failed } = await fetchRange(m.path, s, e, m.chunkDays);
+							for (const f of failed) unavailable.push(`${name} ${f}`);
+							const timeZone = await userTimeZone();
+							// Same shaping as the per-metric tools this replaced.
+							const rows =
+								m.compact && args.detail === "full"
+									? data
+									: m.compact
+										? m.compact(data, timeZone)
+										: localizeTimes(data, undefined, timeZone);
+							return { name, ok: true as const, rows };
+						} catch (err) {
+							unavailable.push(`${name}: ${errorText(err)}`);
+							return { name, ok: false as const, err };
+						}
+					}),
+				);
+				const failure = results.find((r) => !r.ok);
+				if (failure && results.every((r) => !r.ok)) throw failure.err;
+				const out: Record<string, unknown> = { start_date: s, end_date: e };
+				for (const r of results) if (r.ok) out[r.name] = r.rows;
+				out.unavailable = unavailable.length ? unavailable : undefined;
+				return out;
+			}),
+	);
+
+	type DayMetric = "sleep" | "hrv" | "heart_rate" | "spo2" | "nutrition" | "menstrual_cycle";
+	/** The one-day endpoints that return a single payload, and their compact form if any. */
+	const ONE_DAY: Partial<Record<DayMetric, { path: (d: string) => Req; compact?: (payload: Record<string, unknown>, timeZone?: string) => unknown }>> = {
+		sleep: { path: (d) => ({ path: "/sleep-service/sleep/dailySleep", params: { date: d } }), compact: compactSleep },
+		hrv: { path: (d) => ({ path: `/hrv-service/hrv/${d}` }) },
+		spo2: { path: (d) => ({ path: `/wellness-service/wellness/daily/spo2acclimation/${d}` }), compact: compactSpo2 },
+		nutrition: { path: (d) => ({ path: `/nutrition-service/food/logs/${d}`, params: { includeMedia: "false" } }) },
+	};
+	server.registerTool(
+		"get_wellness_day",
+		{
+			title: "Wellness detail (one day)",
+			description:
+				"One day's wellness detail for one metric:\n" +
+				"- sleep: that night's sleep, same compact shape as get_wellness_days' sleep rows. Sleep is filed under the date the user woke up, so use 'today' for last night.\n" +
+				"- hrv: the night's HRV summary plus individual readings, times in local 'YYYY-MM-DD HH:MM'.\n" +
+				"- heart_rate: resting, min, max, 7-day resting average and hourly min/avg/max in local time; give from/to (local HH:MM) to also get every ~2-minute reading in that window, e.g. overnight or around a workout.\n" +
+				"- spo2: average, lowest, sleep average, 7-day average and hourly averages, local times.\n" +
+				"- nutrition: the food log: nutrition goals, calories and nutrients consumed, and per-meal breakdown.\n" +
+				"- menstrual_cycle: cycle tracking as of the date, in two parts as Garmin sends them: summary and dayView (with anything logged). Empty unless the user tracks their cycle in Garmin Connect.\n" +
+				"detail='full' returns Garmin's raw payload for sleep, heart_rate (every reading, large) and spo2 (every reading and altitude data). " +
+				"For several days use get_wellness_days; for 'how am I today' use get_readiness.",
+			inputSchema: day.extend({
+				metric: z.enum(["sleep", "hrv", "heart_rate", "spo2", "nutrition", "menstrual_cycle"]),
+				from: localTime
+					.optional()
+					.describe("heart_rate only: start of a full-resolution window, local HH:MM. Defaults to 00:00 when only 'to' is given."),
+				to: localTime
+					.optional()
+					.describe("heart_rate only: end of the window, local HH:MM, inclusive. Defaults to 23:59 when only 'from' is given."),
+				detail: detailParam,
+			}),
+			annotations: { ...READ_ONLY, title: "Wellness detail (one day)" },
+		},
+		(args) =>
+			run(async () => {
+				if (args.metric !== "heart_rate" && (args.from || args.to)) {
+					throw new GarminApiError(`from/to only apply to metric 'heart_rate'; leave them out for ${args.metric}.`);
+				}
+				const date = await resolveDay(args.date);
+				const g = garmin();
+				if (args.metric === "heart_rate") {
+					const data = await g.get("/wellness-service/wellness/dailyHeartRate", { date });
+					if (args.detail === "full" || !isObj(data)) return data;
+					const window = args.from || args.to ? { from: args.from, to: args.to } : undefined;
+					if (window?.from && window.to && window.from > window.to) {
+						throw new GarminApiError("'from' is after 'to'. For an overnight window, call once per date.");
+					}
+					return compactHeartRate(data, window, await userTimeZone());
+				}
+				if (args.metric === "menstrual_cycle") {
+					const [summary, dayView] = await Promise.all([
+						g.get(`/periodichealth-service/menstrualcycle/summary/${date}`),
+						g.get(`/periodichealth-service/menstrualcycle/dayview/${date}`, { reducedResponse: "true" }),
+					]);
+					return localizeTimes({ summary, dayView }, undefined, await userTimeZone());
+				}
+				const m = ONE_DAY[args.metric]!;
+				const req = m.path(date);
+				const data = await g.get(req.path, req.params);
+				if (!m.compact) return localizeTimes(data, undefined, await userTimeZone());
+				return args.detail !== "full" && isObj(data) ? m.compact(data, await userTimeZone()) : data;
+			}),
 	);
 
 	server.registerTool(
@@ -580,114 +688,6 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 			}),
 	);
 
-	// -- Sleep and recovery
-	rangeTool(
-		"get_sleep_summaries",
-		"Sleep summaries",
-		"Night-by-night sleep over a range, one compact row per night filed under the date the user woke up: start_local/end_local as local 'YYYY-MM-DD HH:MM'; hours of sleep, deep, light, REM and awake (and naps); " +
-			"sleep score with its quality and factor ratings; average HR, stress and respiration (avg/low/high); SpO2 average/lowest; sleep need vs baseline in minutes with what drove it " +
-			"(training load, e.g. HIGH_ACWR_AND_CHRONIC, HRV, sleep history, naps) and next night's need; Garmin's insights. " +
-			"For last night alone use get_readiness or get_sleep; for trends over weeks or months use summarize_wellness. " +
-			`Up to ${MAX_RANGE_DAYS} days per call: pass a period (e.g. last_7_days, last_30_days, this_month) or start_date/end_date. detail='full' returns Garmin's raw records.`,
-		SLEEP,
-		{ chunkDays: 31, compact: each(compactSleep) },
-	);
-	dayTool(
-		"get_sleep",
-		"Sleep (one night)",
-		"One night's sleep, same compact shape as get_sleep_summaries. Use detail='full' for Garmin's complete record.",
-		(d) => ({ path: "/sleep-service/sleep/dailySleep", params: { date: d } }),
-		compactSleep,
-	);
-	rangeTool(
-		"get_hrv_summaries",
-		"HRV summaries",
-		"Daily heart rate variability over a range: overnight average, 5-minute high, 7-day average, baseline band, status.",
-		HRV,
-	);
-	dayTool(
-		"get_hrv",
-		"HRV detail (one night)",
-		"HRV summary plus individual readings for one night, times in local 'YYYY-MM-DD HH:MM'. Use get_hrv_summaries unless the readings themselves matter.",
-		(d) => ({ path: `/hrv-service/hrv/${d}` }),
-	);
-	rangeTool(
-		"get_body_battery",
-		"Body Battery",
-		"Daily Body Battery (Garmin's 0-100 energy estimate) over a range, one compact row per day: charged, drained, highest and lowest; the key readings the Personal API provides, in local time " +
-			"(about 6 a day: midnight, overnight peak, morning, afternoon, last); the events that moved it (sleep, activities, stress); and Garmin's end-of-day feedback. Event and feedback times are local too. " +
-			"For today's state use get_readiness; for trends over weeks or months use summarize_wellness (Body Battery high/low per period). " +
-			`Up to ${MAX_RANGE_DAYS} days per call: pass a period (e.g. last_7_days, last_30_days, this_month) or start_date/end_date. detail='full' returns Garmin's raw report.`,
-		(s, e) => ({
-			path: "/wellness-service/wellness/bodyBattery/reports/daily",
-			params: { startDate: s, endDate: e },
-		}),
-		{ chunkDays: 31, compact: each(compactBodyBattery) },
-	);
-	rangeTool(
-		"get_stress",
-		"Stress",
-		"Day-by-day all-day stress over a range, one row per day as Garmin returns it: calendarDate, then values with overallStressLevel (Garmin's 0-100 score) " +
-			"and highStressDuration, mediumStressDuration, lowStressDuration and restStressDuration in seconds. " +
-			"For trends over weeks or months, or 'which weekday am I most stressed', use summarize_wellness (stress per period, group_by='weekday'); stress during sleep is avg_stress in get_sleep_summaries. " +
-			`Up to ${MAX_RANGE_DAYS} days per call: pass a period (e.g. last_7_days, last_30_days, this_month) or start_date/end_date.`,
-		(s, e) => ({ path: `/usersummary-service/stats/stress/daily/${s}/${e}` }),
-		{ chunkDays: 28 },
-	);
-
-	// -- Heart, activity volume, body
-	const localTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM (24-hour)");
-	server.registerTool(
-		"get_heart_rate",
-		{
-			title: "Heart rate (one day)",
-			description:
-				"Heart rate for one day: resting, min, max, 7-day resting average, and hourly min/avg/max in local time. " +
-				"Give from/to (local HH:MM) to also get every ~2-minute reading in that window, e.g. overnight or around a workout. " +
-				"detail='full' returns Garmin's raw payload (every reading, large).",
-			inputSchema: day.extend({
-				from: localTime.optional().describe("Start of a full-resolution window, local HH:MM. Defaults to 00:00 when only 'to' is given."),
-				to: localTime.optional().describe("End of the window, local HH:MM, inclusive. Defaults to 23:59 when only 'from' is given."),
-				detail: detailParam,
-			}),
-			annotations: { ...READ_ONLY, title: "Heart rate (one day)" },
-		},
-		(args) =>
-			run(async () => {
-				const date = await resolveDay(args.date);
-				const data = await garmin().get("/wellness-service/wellness/dailyHeartRate", { date });
-				if (args.detail === "full" || !isObj(data)) return data;
-				const window = args.from || args.to ? { from: args.from, to: args.to } : undefined;
-				if (window?.from && window.to && window.from > window.to) {
-					throw new GarminApiError("'from' is after 'to'. For an overnight window, call once per date.");
-				}
-				return compactHeartRate(data, window, await userTimeZone());
-			}),
-	);
-	rangeTool(
-		"get_steps",
-		"Steps",
-		"Day-by-day steps over a range, one row per day as Garmin returns it: calendarDate, totalSteps, totalDistance (metres) and stepGoal. " +
-			"get_daily_summaries has the same steps alongside floors, calories, HR and stress; for weekly or monthly averages over longer spans use summarize_wellness. " +
-			`Up to ${MAX_RANGE_DAYS} days per call: pass a period (e.g. last_7_days, last_30_days, this_month) or start_date/end_date.`,
-		(s, e) => ({ path: `/usersummary-service/stats/steps/daily/${s}/${e}` }),
-		{ chunkDays: 28 },
-	);
-	rangeTool(
-		"get_wellness_activity_summaries",
-		"Wellness activity summaries",
-		"Garmin's wellness activity summaries over a range: all-day movement records kept apart from recorded workouts, returned as Garmin sends them. " +
-			"Often empty; for daily movement use get_daily_summaries or get_steps, and for workouts search_activities or summarize_activities. " +
-			`Up to ${MAX_RANGE_DAYS} days per call: pass a period (e.g. last_7_days, last_30_days, this_month) or start_date/end_date.`,
-		(s, e) => ({ path: `/wellnessactivity-service/activity/summary/range/${s}/${e}` }),
-	);
-	dayTool(
-		"get_spo2",
-		"Pulse Ox (one day)",
-		"SpO2 for one day: average, lowest, sleep average, 7-day average and hourly averages, times in local 'YYYY-MM-DD HH:MM'. detail='full' adds every reading and altitude data.",
-		(d) => ({ path: `/wellness-service/wellness/daily/spo2acclimation/${d}` }),
-		compactSpo2,
-	);
 	server.registerTool(
 		"get_fitness",
 		{
@@ -733,7 +733,9 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 					// One series: just that part of each entry, dropping entries without it.
 					const only = series.length === 1 ? series[0]! : undefined;
 					const entries = only ? vo2?.entries.flatMap((x) => (isObj(x) && isObj(x[only]) ? [x[only]] : [])) : vo2?.entries;
-					return { start_date: s, end_date: e, vo2max: entries, fitness_age: age, unavailable: notes };
+					// fitness_age as the old get_fitness_age returned it: Garmin's record, times made local.
+					const fitnessAge = localizeTimes(age, undefined, await userTimeZone());
+					return { start_date: s, end_date: e, vo2max: entries, fitness_age: fitnessAge, unavailable: notes };
 				}
 				const out: Record<string, unknown> = { start_date: s, end_date: e };
 				for (const name of series) {
@@ -744,24 +746,38 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 				return out;
 			}),
 	);
-	rangeTool(
+	server.registerTool(
 		"get_weight",
-		"Weight",
-		"Weight and body composition measurements over a range, from a Garmin smart scale or entered manually in Garmin Connect, returned as Garmin sends them: weights are in grams (74000 = 74 kg); date is the local measurement time, 'YYYY-MM-DD HH:MM'. " +
-			"Often empty, since it needs a smart scale or manual entries. When nothing was recorded in the range, the result holds only previousDateWeight, " +
-			"the last measurement before it: check its calendarDate before treating it as current. " +
-			`Up to ${MAX_RANGE_DAYS} days per call: pass a period (e.g. last_7_days, last_30_days, this_month) or start_date/end_date. For longer histories, make several calls.`,
-		(s, e) => ({ path: `/weight-service/weight/range/${s}/${e}`, params: { includeAll: "true" } }),
-	);
-	rangeTool(
-		"get_hydration",
-		"Hydration",
-		"Water intake the user logged in Garmin Connect, day by day over a range, as Garmin returns it. " +
-			"Usually empty: Garmin only records hydration that is logged, so an empty result means nothing was logged, not that the user drank nothing. " +
-			"get_daily_summaries also carries hydration_ml per day. " +
-			`Up to ${MAX_RANGE_DAYS} days per call: pass a period (e.g. last_7_days, last_30_days, this_month) or start_date/end_date.`,
-		(s, e) => ({ path: `/usersummary-service/stats/hydration/daily/${s}/${e}` }),
-		{ chunkDays: 31 },
+		{
+			title: "Weight and weight goal",
+			description:
+				"Weight and body composition measurements over a range, from a Garmin smart scale or entered manually in Garmin Connect, plus the weight goal in effect, " +
+				"as { measurements, goal }, returned as Garmin sends them: weights are in grams (74000 = 74 kg); date is the local measurement time, 'YYYY-MM-DD HH:MM'. " +
+				"measurements is often empty, since it needs a smart scale or manual entries. When nothing was recorded in the range, it holds only previousDateWeight, " +
+				"the last measurement before it: check its calendarDate before treating it as current. goal (with its goal range) is left out when no weight goal is set, which is common. " +
+				`Up to ${MAX_RANGE_DAYS} days per call: pass a period (e.g. last_7_days, last_30_days, this_month) or start_date/end_date. For longer histories, make several calls.`,
+			inputSchema: range,
+			annotations: { ...READ_ONLY, title: "Weight and weight goal" },
+		},
+		(args) =>
+			run(async () => {
+				const [s, e] = await resolveDates(args);
+				const unavailable: string[] = [];
+				const [weight, goal] = await Promise.all([
+					fetchRange((cs, ce) => ({ path: `/weight-service/weight/range/${cs}/${ce}`, params: { includeAll: "true" } }), s, e),
+					settle("weight goal", fetchRange((cs, ce) => ({ path: `/goal-service/goal/user/effective/weightgoal/${cs}/${ce}` }), s, e), unavailable),
+				]);
+				for (const f of weight.failed) unavailable.push(`measurements ${f}`);
+				for (const f of goal?.failed ?? []) unavailable.push(`weight goal ${f}`);
+				const timeZone = await userTimeZone();
+				// Garmin answers {} when no goal is set.
+				const hasGoal = isObj(goal?.data) && Object.keys(goal.data).length > 0;
+				return {
+					measurements: localizeTimes(weight.data, undefined, timeZone),
+					goal: hasGoal ? localizeTimes(goal!.data, undefined, timeZone) : undefined,
+					unavailable: unavailable.length ? unavailable : undefined,
+				};
+			}),
 	);
 
 	// -- Activities (recorded workouts)
@@ -1444,47 +1460,10 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 			}),
 	);
 
-	// -- Nutrition, goals, women's health
-	dayTool(
-		"get_nutrition",
-		"Nutrition (one day)",
-		"Food log for one day: nutrition goals, calories and nutrients consumed, and per-meal breakdown.",
-		(d) => ({ path: `/nutrition-service/food/logs/${d}`, params: { includeMedia: "false" } }),
-	);
-	rangeTool(
-		"get_weight_goals",
-		"Weight goals",
-		"The weight goal the user set in Garmin Connect that was in effect over a range, with its goal range, returned as Garmin sends it. " +
-			"Empty ({}) when no weight goal is set, which is common. Pair with get_weight to track progress. " +
-			`Up to ${MAX_RANGE_DAYS} days per call: pass a period (e.g. last_7_days, last_30_days, this_month) or start_date/end_date.`,
-		(s, e) => ({ path: `/goal-service/goal/user/effective/weightgoal/${s}/${e}` }),
-	);
-	server.registerTool(
-		"get_menstrual_cycle",
-		{
-			title: "Menstrual cycle (one day)",
-			description:
-				"Menstrual cycle tracking as of one date, in two parts returned as Garmin sends them: summary (Garmin's cycle summary for that date) and dayView (Garmin's day view for that date, with anything logged). " +
-				"Empty unless the user tracks their cycle in Garmin Connect. date accepts YYYY-MM-DD, 'today' or 'yesterday'; call once per date.",
-			inputSchema: day,
-			annotations: { ...READ_ONLY, title: "Menstrual cycle (one day)" },
-		},
-		(args) =>
-			run(async () => {
-				const date = await resolveDay(args.date);
-				const g = garmin();
-				const [summary, dayView] = await Promise.all([
-					g.get(`/periodichealth-service/menstrualcycle/summary/${date}`),
-					g.get(`/periodichealth-service/menstrualcycle/dayview/${date}`, { reducedResponse: "true" }),
-				]);
-				return localizeTimes({ summary, dayView }, undefined, await userTimeZone());
-			}),
-	);
-
 	// No raw-path escape hatch on purpose: these tools cover every endpoint in
 	// Garmin's Personal API Swagger spec, so a generic GET only invited the model to
 	// guess at endpoints that don't exist (golf, training status, etc.). The binary
 	// /download-service/files/activity/{id} is read only to decode activity files (see loadFit).
 	// Omitted from the spec's 26 paths: /usersummary-service/usersummary/daily (same
-	// data as get_daily_summaries) and /weight-service/weight/all (same as get_weight).
+	// data as get_wellness_days' daily) and /weight-service/weight/all (same as get_weight).
 }
