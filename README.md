@@ -81,7 +81,7 @@ what 10k time recent runs point to.
 | Garmin key stored only on your computer                 |  ✅   |       |
 | Nothing listening on the network                        |  ✅   |       |
 | Free to run                                             |  ✅   |  ✅   |
-| All 17 tools and 7 prompts                              |  ✅   |  ✅   |
+| All 15 tools and 7 prompts                              |  ✅   |  ✅   |
 
 ### Still deciding?
 
@@ -497,7 +497,6 @@ These answer common questions in one call with a small response:
 | `summarize_wellness`    | Sleep, resting HR, HRV, stress, steps and Body Battery trends (and VO2 max if asked): by week, month, weekday or overall                                                                                       |
 | `get_fitness`           | "Is my VO2 max going up?": Garmin's VO2 max for running/walking and cycling over up to 10 years, with the trend, plus fitness age                                                                              |
 | `summarize_activities`  | Training totals: distance, time, pace, HR, training load and time in HR zones, by week, month, weekday or overall. By week or month, also the load trend: change on the previous period, acute:chronic ratio and flags for a fast build |
-| `compare_activities`    | 2–5 activities of any kind, side by side |
 | `get_activity_analysis` | One activity from its original FIT file, with what fits its sport: time in HR zones as the watch recorded it, the watch's laps and workout reps, per-km or per-mile splits, best efforts (1 km to marathon), first- vs second-half drift, and power (average, normalized, best 5 s to 60 min; for rides, IF and TSS if you give your FTP) |
 | `get_personal_bests`    | Running by default: your fastest 1 km, 1 mile, 5 km, 10 km, half and marathon across many activities, with the next two best, plus race time estimates (Riegel). Computed from your activity files, not Garmin's official records |
 | `get_strength_progress` | "Is my bench going up?": sets, reps, max weight and volume per exercise and session, with the trend; optionally each session's sets, top set and estimated 1RM. See [Strength training](#strength-training) |
@@ -514,7 +513,7 @@ Compact by default; pass `detail: "full"` for Garmin's raw data.
 | `get_wellness_day`                      | One day for one metric: `sleep`, `hrv` (the night's readings), `heart_rate` (hourly min/avg/max, plus every reading in a `from`/`to` window if given), `spo2`, `nutrition`, `menstrual_cycle`                                                                                                                                    |
 | `get_weight`                            | Measurements over a range, plus the weight goal in effect                                                                                                                                                                                                                                                                        |
 | `search_activities`                     | Individual activities, filterable by type, subtype, race, distance, duration, elevation gain, name and area, sortable by distance or speed                                                                                                                                                                                       |
-| `get_activity`, `get_activity_workouts` | One activity in detail                                                                                                                                                                                                                                                                                                           |
+| `get_activity`                          | One activity in detail, or 2–5 of any kind side by side; optionally the planned workout linked to each                                                                                                                                                                                                                         |
 | `get_profile`                           | Units, time zone and heart-rate zones                                                                                                                                                                                                                                                                                            |
 
 Together these cover every endpoint in
@@ -701,7 +700,8 @@ compact answer is missing it: please [open an issue](CONTRIBUTING.md#reporting-i
   There's no tool that writes to Garmin or fetches an arbitrary URL.
 - **Your data's path.** Garmin → your computer or your Worker → your AI app. It
   ends up in whichever chats you use the tools in, under that provider's data
-  policies.
+  policies. In activity results, full detail still leaves out your name,
+  profile picture links and device serial numbers.
 - **Update check and usage counting.** Apart from Garmin, the only network
   requests are small file downloads from this project's GitHub releases:
   - Once a day, a small version file, so your AI app can tell you (once) when

@@ -56,9 +56,7 @@
 		{ "name": "get_weight", "description": "Weight and body composition measurements over a range, from a Garmin smart scale or entered manually in Garmin Connect, plus the weight goal in effect." },
 		{ "name": "search_activities", "description": "List individual recorded activities (runs, rides, swims, strength, etc.) with the activity_id needed for get_activity and get_activity_analysis." },
 		{ "name": "summarize_activities", "description": "Best tool for activity totals and trends (e.g. 'how far did I run each month', 'has my pace improved')." },
-		{ "name": "get_activity", "description": "One activity in detail: distance, times, pace, speed, HR, cadence, running dynamics, power, training effect and load, temperature, RPE/feel and split summaries." },
-		{ "name": "compare_activities", "description": "Side-by-side compact detail for 2-5 activities (same fields as get_activity), fetched in parallel." },
-		{ "name": "get_activity_workouts", "description": "The planned workout linked to one recorded activity, if any." },
+		{ "name": "get_activity", "description": "One activity in detail, or 2-5 side by side, optionally with the planned workout linked to each." },
 		{ "name": "get_personal_bests", "description": "Fastest 1 km to marathon across your activities, with the next two best efforts and Riegel race estimates; computed from your activity files, not Garmin's official records." },
 		{ "name": "analyze_recovery_impact", "description": "Whether sleep, HRV or Body Battery relate to how you run: runs after your best third of nights vs your worst third, compared at the same heart rate." },
 		{ "name": "analyze_cycle_impact", "description": "How sleep, HRV, resting HR, stress, Body Battery and training differ across your menstrual cycle phases, and how consistent that is from cycle to cycle." },
@@ -92,7 +90,7 @@
 			"name": "compare_recent",
 			"description": "Side-by-side comparison of my most recent sessions of one type.",
 			"arguments": ["activity_type"],
-			"text": "Compare my most recent sessions of this sport: ${arguments.activity_type}. Call search_activities with activity_type set to that sport's Garmin type key (e.g. running) and limit 5, then compare_activities on the ones of similar distance. Show pace, HR, cadence and training effect side by side and say what changed."
+			"text": "Compare my most recent sessions of this sport: ${arguments.activity_type}. Call search_activities with activity_type set to that sport's Garmin type key (e.g. running) and limit 5, then get_activity with the IDs of the ones of similar distance (2-5 compares them side by side). Show pace, HR, cadence and training effect side by side and say what changed."
 		},
 		{
 			"name": "strength_review",

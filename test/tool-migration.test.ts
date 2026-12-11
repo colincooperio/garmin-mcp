@@ -7,6 +7,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+	compactActivityDetail,
 	compactBodyBattery,
 	compactDailySummary,
 	compactHeartRate,
@@ -14,6 +15,7 @@ import {
 	compactSpo2,
 	dailySummaryRows,
 	stripNoise,
+	stripPersonal,
 } from "../src/compact.ts";
 import { localizeTimes } from "../src/times.ts";
 import { callGarminTool } from "./tool-harness.ts";
@@ -64,6 +66,48 @@ const CYCLE_SUMMARY = { cycleDay: 9, phase: "FOLLICULAR" };
 const CYCLE_DAYVIEW = { dayLogs: [{ symptom: "CRAMPS", loggedTimeGMT: "2026-01-05T09:00:00.0" }] };
 const WEIGHT = { dailyWeightSummaries: [{ summaryDate: D, latestWeight: { weight: 74000, date: 1767600000000, timestampGMT: 1767600000000 } }] };
 const WEIGHT_GOAL = { goalType: "WEIGHT", goalValue: 72000, startDate: S, goalRange: { min: 71000, max: 73000 } };
+// A detail='full' activity with every personal field seen in real replies
+// (values made up), nested where Garmin puts them.
+const ACTIVITY_FULL = {
+	activityId: 11,
+	activityUUID: { uuid: "00000000-0000-0000-0000-000000000000" },
+	activityName: "Morning Run",
+	userProfileId: 123456,
+	activityTypeDTO: { typeId: 1, typeKey: "running", parentTypeId: 17 },
+	eventTypeDTO: { typeKey: "uncategorized" },
+	locationName: "Somewhere",
+	metadataDTO: {
+		manufacturer: "GARMIN",
+		userInfoDto: {
+			userProfilePk: 123456,
+			displayname: "abc-display-id",
+			fullname: "Test Person",
+			profileImageUrlLarge: "https://example.com/l.png",
+			profileImageUrlMedium: "https://example.com/m.png",
+			profileImageUrlSmall: "https://example.com/s.png",
+			userPro: false,
+		},
+		sensors: [{ manufacturer: "GARMIN", serialNumber: 3999999999, sku: "006-B0000-00", fitProductNumber: 4000, sourceType: "LOCAL", antplusDeviceType: "HEART_RATE", softwareVersion: 2.1, batteryStatus: "OK" }],
+	},
+	summaryDTO: { startTimeLocal: "2026-01-05T07:00:00.0", distance: 10000, duration: 3000, averageSpeed: 3.333, averageHR: 150, unitOfPoolLength: { unitId: 1, unitKey: "meter" } },
+};
+const ACTIVITY_12 = { ...ACTIVITY_FULL, activityId: 12, activityName: "Evening Run" };
+const SEARCH_FULL = [
+	{
+		activityId: 11,
+		activityName: "Morning Run",
+		activityType: { typeId: 1, typeKey: "running" },
+		ownerId: 123456,
+		ownerDisplayName: "abc-display-id",
+		ownerFullName: "Test Person",
+		ownerProfileImageUrlSmall: "https://example.com/s.png",
+		ownerProfileImageUrlMedium: "https://example.com/m.png",
+		ownerProfileImageUrlLarge: "https://example.com/l.png",
+		manufacturer: "GARMIN",
+		distance: 10000,
+	},
+];
+const WORKOUT = [{ workoutName: "6x800", sportType: { sportTypeKey: "running" }, steps: [{ intensity: "INTERVAL", durationType: "DISTANCE", durationValue: 800, targetType: "SPEED", targetValueLow: 4.1, targetValueHigh: 4.3 }], createdDate: "2026-01-04T20:00:00.0" }];
 const FITNESS_AGE = { chronologicalAge: 41, fitnessAge: 33.4, previousFitnessAge: 34, components: { rhr: { value: 48, stale: false } }, lastUpdated: "2026-01-05T00:00:00.0" };
 
 /** What the tool output looks like after formatResult (noise stripped, JSON round trip). */
@@ -269,6 +313,49 @@ const CASES: Case[] = [
 		oldOutput: local(FITNESS_AGE),
 		pick: (o) => o.fitness_age,
 	},
+	{
+		old: "get_activity (one ID)",
+		oldArgs: { activity_id: "11" },
+		tool: "get_activity",
+		args: { activity_ids: ["11"] },
+		requests: ["/activity-service/activity/11"],
+		replies: { "/activity-service/activity/11": ACTIVITY_FULL },
+		oldOutput: compactActivityDetail(ACTIVITY_FULL),
+		pick: (o) => o,
+	},
+	{
+		old: "get_activity (full)",
+		oldArgs: { activity_id: "11", detail: "full" },
+		tool: "get_activity",
+		args: { activity_ids: ["11"], detail: "full" },
+		requests: ["/activity-service/activity/11"],
+		replies: { "/activity-service/activity/11": ACTIVITY_FULL },
+		// Apart from the personal fields, now stripped.
+		oldOutput: stripPersonal(ACTIVITY_FULL),
+		pick: (o) => o,
+	},
+	{
+		old: "compare_activities",
+		oldArgs: { activity_ids: ["11", "12", "404"] },
+		tool: "get_activity",
+		args: { activity_ids: ["11", "12", "404"] },
+		requests: ["/activity-service/activity/11", "/activity-service/activity/12", "/activity-service/activity/404"],
+		replies: { "/activity-service/activity/11": ACTIVITY_FULL, "/activity-service/activity/12": ACTIVITY_12 },
+		oldOutput: { activities: [compactActivityDetail(ACTIVITY_FULL), compactActivityDetail(ACTIVITY_12)] },
+		// The missing one is listed in unavailable, as before (its message is checked below).
+		pick: (o) => ({ activities: o.activities }),
+	},
+	{
+		old: "get_activity_workouts",
+		oldArgs: { activity_id: "11" },
+		tool: "get_activity",
+		args: { activity_ids: ["11"], include_workout: true },
+		requests: ["/activity-service/activity/11/workouts"],
+		added: ["/activity-service/activity/11"],
+		replies: { "/activity-service/activity/11/workouts": WORKOUT, "/activity-service/activity/11": ACTIVITY_FULL },
+		oldOutput: local(WORKOUT),
+		pick: (o) => o.workout,
+	},
 ];
 
 /** Calls the new tool against a fake Garmin; returns its output and the requests it made (path + query). */
@@ -278,7 +365,11 @@ async function call(c: Pick<Case, "tool" | "args" | "replies">) {
 		c.tool,
 		(url) => {
 			seen.push(url.pathname + url.search);
-			const hit = Object.entries(c.replies).find(([prefix]) => url.pathname.startsWith(prefix));
+			// Longest matching prefix, so /activity/11/workouts isn't answered as /activity/11.
+			const hit = Object.entries(c.replies)
+				.filter(([prefix]) => url.pathname.startsWith(prefix))
+				.sort(([a], [b]) => b.length - a.length)[0];
+			if (!hit && url.pathname.startsWith("/activity-service/")) return new Response("not found", { status: 404 });
 			return Response.json(hit ? hit[1] : []);
 		},
 		c.args,
@@ -298,10 +389,13 @@ describe("every removed tool has an exact equivalent", () => {
 		});
 	}
 
-	it("covers all 16 removed tools", () => {
+	it("covers all 18 removed tools", () => {
 		const removed = new Set(CASES.map((c) => c.old.replace(/ \(.*\)$/, "")));
 		removed.delete("get_weight"); // kept, but its output moved under measurements
+		removed.delete("get_activity"); // kept, but activity_id became activity_ids
 		assert.deepEqual([...removed].sort(), [
+			"compare_activities",
+			"get_activity_workouts",
 			"get_body_battery",
 			"get_daily_summaries",
 			"get_fitness_age",
@@ -418,5 +512,65 @@ describe("the new tools' own rules", () => {
 			RANGE,
 		);
 		assert.deepEqual(Object.keys(out), ["measurements"]);
+	});
+});
+
+describe("get_activity and personal fields", () => {
+	const PERSONAL = ["userProfileId", "userProfilePk", "userInfoDto", "displayname", "fullname", "profileImageUrl", "serialNumber", "ownerId", "ownerDisplayName", "ownerFullName", "ownerProfileImageUrl", "Test Person", "abc-display-id", "example.com", "3999999999"];
+	const noneOf = (text: string) => PERSONAL.filter((p) => text.includes(p));
+
+	it("detail='full' comes back without name, display-name ID, profile images, user IDs or serials", async () => {
+		const out = await callGarminTool("get_activity", () => Response.json(ACTIVITY_FULL), { activity_ids: ["11"], detail: "full" });
+		assert.deepEqual(noneOf(JSON.stringify(out)), []);
+		// Kept: type keys, device models, the pool-length enum and the training data.
+		assert.equal(out.activityTypeDTO.typeKey, "running");
+		assert.deepEqual(out.metadataDTO.sensors[0], { manufacturer: "GARMIN", sku: "006-B0000-00", fitProductNumber: 4000, sourceType: "LOCAL", antplusDeviceType: "HEART_RATE", softwareVersion: 2.1, batteryStatus: "OK" });
+		assert.equal(out.metadataDTO.manufacturer, "GARMIN");
+		assert.deepEqual(out.summaryDTO.unitOfPoolLength, { unitId: 1, unitKey: "meter" });
+		assert.equal(out.summaryDTO.averageHR, 150);
+	});
+
+	it("search_activities detail='full' strips them too, and keeps activityType", async () => {
+		const out = await callGarminTool("search_activities", () => Response.json(SEARCH_FULL), { start_date: S, end_date: E, detail: "full" });
+		assert.deepEqual(noneOf(JSON.stringify(out)), []);
+		assert.deepEqual(out[0].activityType, { typeId: 1, typeKey: "running" });
+		assert.equal(out[0].manufacturer, "GARMIN");
+	});
+
+	it("several IDs with full detail and workouts: each stripped, each with its workout", async () => {
+		const out = await callGarminTool(
+			"get_activity",
+			(url) => Response.json(url.pathname.endsWith("/workouts") ? (url.pathname.includes("/11/") ? WORKOUT : []) : url.pathname.endsWith("/12") ? ACTIVITY_12 : ACTIVITY_FULL),
+			{ activity_ids: ["11", "12"], detail: "full", include_workout: true },
+		);
+		assert.deepEqual(noneOf(JSON.stringify(out)), []);
+		assert.equal(out.activities[0].workout[0].workoutName, "6x800");
+		assert.equal(out.activities[1].workout, "No planned workout is linked to this activity.");
+	});
+
+	it("a missing activity is listed in unavailable; all missing fails the call", async () => {
+		const out = await call({ tool: "get_activity", args: { activity_ids: ["11", "404"] }, replies: { "/activity-service/activity/11": ACTIVITY_FULL } });
+		assert.equal(out.out.activities.length, 1);
+		assert.match(out.out.unavailable[0], /^activity 404: /);
+		await assert.rejects(call({ tool: "get_activity", args: { activity_ids: ["404", "405"] }, replies: {} }), /activity 404.*activity 405/);
+	});
+
+	it("a failed workout request is listed in unavailable and the activity still comes back", async () => {
+		const out = await callGarminTool(
+			"get_activity",
+			(url) => (url.pathname.endsWith("/workouts") ? new Response("{}", { status: 500 }) : Response.json(ACTIVITY_FULL)),
+			{ activity_ids: ["11"], include_workout: true },
+		);
+		assert.equal(out.activityId, 11);
+		assert.equal(out.workout, undefined);
+		assert.match(out.unavailable[0], /^workout for activity 11: .*HTTP 500/);
+	});
+
+	it("one ID returns the activity itself, not wrapped; 1-5 IDs allowed", async () => {
+		const out = await callGarminTool("get_activity", () => Response.json(ACTIVITY_FULL), { activity_ids: ["11"] });
+		assert.equal(out.activityId, 11);
+		assert.equal(out.activities, undefined);
+		await assert.rejects(callGarminTool("get_activity", () => Response.json(ACTIVITY_FULL), { activity_ids: [] }));
+		await assert.rejects(callGarminTool("get_activity", () => Response.json(ACTIVITY_FULL), { activity_ids: ["1", "2", "3", "4", "5", "6"] }));
 	});
 });

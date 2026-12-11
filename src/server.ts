@@ -18,7 +18,7 @@ const INSTRUCTIONS =
 	"training totals, distances, paces or trends -> summarize_activities; " +
 	"'am I building too fast', load ramp, or comparing one training block with the last -> summarize_activities with group_by 'week' (load_trend: weekly load, % change, acute:chronic ratio, flags); " +
 	"weekday patterns -> group_by 'weekday'; " +
-	"specific workouts, longest or fastest -> search_activities (sort_by), then get_activity for one or compare_activities for 2-5; " +
+	"specific workouts, longest or fastest -> search_activities (sort_by), then get_activity (one ID, or 2-5 to compare side by side; include_workout for the planned workout); " +
 	"whether sleep, HRV or Body Battery relate to how the user performs -> analyze_recovery_impact (defaults to running; pass activity_type for another sport, e.g. cycling); " +
 	"how does my cycle / period affect my sleep, HRV, resting HR, stress, energy, training or performance -> analyze_cycle_impact (set factors to what's asked; energy is body_battery); one day's cycle tracking -> get_wellness_day (metric 'menstrual_cycle'); " +
 	"personal bests / PRs across activities ('my 5k PB', 'fastest half this year') or race time estimates -> get_personal_bests (defaults to running; pass activity_type for another, e.g. walking or hiking); " +

@@ -92,7 +92,7 @@ export const PROMPTS: PromptDef[] = [
 		template:
 			"Compare my most recent sessions of this sport: ${arguments.activity_type}. " +
 			"Call search_activities with activity_type set to that sport's Garmin type key (e.g. running) and limit 5, " +
-			"then compare_activities on the ones of similar distance. Show pace, HR, cadence and training effect side by side and say what changed.",
+			"then get_activity with the IDs of the ones of similar distance (2-5 compares them side by side). Show pace, HR, cadence and training effect side by side and say what changed.",
 	},
 	{
 		name: "strength_review",

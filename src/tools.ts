@@ -22,6 +22,7 @@ import {
 	compactSpo2,
 	dailySummaryRows,
 	stripNoise,
+	stripPersonal,
 } from "./compact.ts";
 import { GarminApiError, type GarminClient } from "./garmin.ts";
 import {
@@ -899,7 +900,7 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 					start: args.start,
 					limit: args.limit,
 				});
-				if (args.detail === "full" || !Array.isArray(list)) return list;
+				if (args.detail === "full" || !Array.isArray(list)) return stripPersonal(list);
 				return list.map((a) => compactActivity(a as Record<string, unknown>));
 			}),
 	);
@@ -1265,70 +1266,61 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 	);
 
 	const ACTIVITY = (id: string) => `/activity-service/activity/${id}`;
+	/** What get_activity adds as `workout`: the planned workout linked to the activity, times made local. */
+	const activityWorkout = async (id: string) => localizeTimes(await garmin().get(`${ACTIVITY(id)}/workouts`), undefined, await userTimeZone());
+	// The plan for a reply with no linked workout, so an empty `workout` isn't misread.
+	const NO_WORKOUT = "No planned workout is linked to this activity.";
+
 	server.registerTool(
 		"get_activity",
 		{
 			title: "Activity detail",
 			description:
 				"One activity in detail: distance, times, pace (per km and mile), speed, HR, cadence, running dynamics, power, training effect and load, temperature, RPE/feel, and split summaries (warm-up/active/cool-down totals, not per-km; use get_activity_analysis for km/mile splits and laps). " +
-				"detail='full' returns Garmin's raw record (200+ fields).",
-			inputSchema: activityId.extend({ detail: detailParam }),
-			annotations: { ...READ_ONLY, title: "Activity detail" },
-		},
-		({ activity_id, detail }) =>
-			run(async () => {
-				const a = await garmin().get(ACTIVITY(activity_id), undefined, { cacheTtl: ACTIVITY_CACHE_TTL });
-				return detail === "full" || !isObj(a) ? a : compactActivityDetail(a);
-			}),
-	);
-
-	server.registerTool(
-		"compare_activities",
-		{
-			title: "Compare activities",
-			description:
-				"Side-by-side compact detail for 2-5 activities (same fields as get_activity), fetched in parallel. " +
-				"Use for 'compare my last two long runs' or 'how did this race compare with last year's'; get the IDs from search_activities.",
+				"Pass 2-5 IDs to compare them side by side ('compare my last two long runs', 'this race vs last year's'): returns { activities, unavailable }. " +
+				"include_workout adds the planned workout linked to each activity, if any: workoutName, sport and steps, each with intensity, durationType/durationValue (metres for DISTANCE) " +
+				"and a target (e.g. targetType SPEED with targetValueLow/High in m/s); one started from Garmin's daily suggested workouts may carry only a workoutPhrase (e.g. EASY_WEEK_LOAD_BASE). " +
+				"That is the plan; for how each rep went use get_activity_analysis (laps). " +
+				"detail='full' returns Garmin's raw record (200+ fields). Get IDs from search_activities.",
 			inputSchema: z.object({
 				activity_ids: z
 					.array(z.string().regex(/^\d+$/, "Numeric activity ID"))
-					.min(2)
+					.min(1)
 					.max(5)
-					.describe("2-5 Garmin activity IDs."),
+					.describe("1-5 Garmin activity IDs, from search_activities. One returns that activity; 2-5 compare them."),
+				include_workout: z.boolean().default(false).describe("Also return the planned workout linked to each activity."),
+				detail: detailParam,
 			}),
-			annotations: { ...READ_ONLY, title: "Compare activities" },
+			annotations: { ...READ_ONLY, title: "Activity detail" },
 		},
-		({ activity_ids }) =>
+		({ activity_ids, include_workout, detail }) =>
 			run(async () => {
 				const g = garmin();
 				const unavailable: string[] = [];
-				const rows = await Promise.all(
-					activity_ids.map((id) =>
-						settle(`activity ${id}`, g.get(ACTIVITY(id), undefined, { cacheTtl: ACTIVITY_CACHE_TTL }), unavailable),
-					),
-				);
+				const ids = activity_ids;
+				const one = async (id: string) => {
+					const fetches: [Promise<unknown>, Promise<unknown> | undefined] = [
+						g.get(ACTIVITY(id), undefined, { cacheTtl: ACTIVITY_CACHE_TTL }),
+						include_workout ? settle(`workout for activity ${id}`, activityWorkout(id), unavailable) : undefined,
+					];
+					const [a, w] = await Promise.all(fetches);
+					const shaped = detail === "full" || !isObj(a) ? stripPersonal(a) : compactActivityDetail(a);
+					if (!include_workout || !isObj(shaped)) return shaped;
+					const empty = w === undefined ? undefined : Array.isArray(w) ? w.length === 0 : !isObj(w) || Object.keys(w).length === 0;
+					// A failed workout request is in unavailable; an empty one gets the explanation.
+					return { ...shaped, workout: empty ? NO_WORKOUT : w };
+				};
+				if (ids.length === 1) {
+					const out = await one(ids[0]!);
+					return unavailable.length && isObj(out) ? { ...out, unavailable } : out;
+				}
+				const rows = await Promise.all(ids.map((id) => settle(`activity ${id}`, one(id), unavailable)));
 				if (rows.every((r) => r === undefined)) throw new GarminApiError(unavailable.join("; "));
 				return {
-					activities: rows.filter(isObj).map(compactActivityDetail),
+					activities: rows.filter(isObj),
 					unavailable: unavailable.length ? unavailable : undefined,
 				};
 			}),
-	);
-
-	server.registerTool(
-		"get_activity_workouts",
-		{
-			title: "Activity workouts",
-			description:
-				"The planned workout linked to one recorded activity, if any: workoutName, sport and steps, each with intensity, durationType/durationValue (metres for DISTANCE) " +
-				"and a target (e.g. targetType SPEED with targetValueLow/High in m/s). An activity started from one of Garmin's daily suggested workouts may carry only a workoutPhrase " +
-				"(e.g. EASY_WEEK_LOAD_BASE); an empty result means no workout was linked. " +
-				"This is the plan; for how each rep actually went use get_activity_analysis (laps). Get the ID from search_activities.",
-			inputSchema: activityId,
-			annotations: { ...READ_ONLY, title: "Activity workouts" },
-		},
-		({ activity_id }) =>
-			run(async () => localizeTimes(await garmin().get(`${ACTIVITY(activity_id)}/workouts`), undefined, await userTimeZone())),
 	);
 
 	/** The user's latest weight, for W/kg; undefined when none is recorded or it can't be read. */

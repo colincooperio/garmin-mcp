@@ -342,7 +342,7 @@ try {
 		const { json } = await mcp(accessToken, "tools/list", {}, session);
 		const tools = json.result.tools;
 		const names = tools.map((t) => t.name);
-		for (const n of ["get_wellness_days", "get_wellness_day", "get_weight", "get_fitness", "search_activities", "get_activity", "summarize_activities", "get_readiness", "summarize_wellness", "compare_activities"]) {
+		for (const n of ["get_wellness_days", "get_wellness_day", "get_weight", "get_fitness", "search_activities", "get_activity", "summarize_activities", "get_readiness", "summarize_wellness", "get_activity_analysis"]) {
 			assert.ok(names.includes(n), `missing ${n}`);
 		}
 		assert.ok(!names.includes("garmin_get"), "no raw-path tool: Claude must not guess endpoints");
@@ -555,11 +555,11 @@ try {
 		}
 	});
 
-	await step("compare_activities returns compact rows and notes the missing one", async () => {
+	await step("get_activity with several IDs returns compact rows and notes the missing one", async () => {
 		const { json } = await mcp(
 			accessToken,
 			"tools/call",
-			{ name: "compare_activities", arguments: { activity_ids: ["11", "12", "404"] } },
+			{ name: "get_activity", arguments: { activity_ids: ["11", "12", "404"] } },
 			session,
 		);
 		assert.ok(!json.result.isError, json.result.content?.[0]?.text);
@@ -578,9 +578,9 @@ try {
 
 	await step("activity details are cached, so a follow-up get_activity skips Garmin", async () => {
 		const before = garminCalls.length;
-		const { json } = await mcp(accessToken, "tools/call", { name: "get_activity", arguments: { activity_id: "11" } }, session);
+		const { json } = await mcp(accessToken, "tools/call", { name: "get_activity", arguments: { activity_ids: ["11"] } }, session);
 		assert.equal(JSON.parse(json.result.content[0].text).activityId, 11);
-		assert.equal(garminCalls.length, before, "served from the cache filled by compare_activities");
+		assert.equal(garminCalls.length, before, "served from the cache filled by the comparison");
 	});
 
 	await step("search_activities passes name, duration, elevation and area filters in Garmin's units", async () => {
