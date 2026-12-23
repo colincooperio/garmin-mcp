@@ -111,19 +111,40 @@ comes from `daily-*.json`; until there's any, that table shows
 anyone can fetch that public file, so it can exceed MAU. DAU goes in the
 summary line and DAU/MAU only once `daily-*.json` covers a full month. Counts are summed
 across releases, since a new release mid-period splits that period's
-downloads between two tags. A day whose window isn't about 24 hours is marked
-"(partial)"; the running week and month are "(so far)". It warns when the
+downloads between two tags. It warns when the
 newest snapshot is more than 30 hours old. `npm run usage -- --file
 downloads.csv` reads a local copy instead.
 
-The `stats` branch is written only by `.github/workflows/stats.yml`, which
-runs daily at 00:17 UTC with a back-up at 06:17 (a scheduled run skips a day
-that already has a snapshot), or by hand: Actions → Usage stats → Run
-workflow. It appends GitHub's download count for every release file, and when
-it was taken, to `stats/downloads.csv`. For day, week and month boundaries,
-`npm run usage` uses each date's snapshot taken closest to 00:00 UTC, so an
-extra manual run doesn't move them. Don't commit to that branch by hand, and don't merge it
-into main: it has no shared history with it.
+These are installs, not people: someone using two apps counts twice. Installs
+since 1.4.2 is a safe minimum. Daily, weekly and monthly aren't: they miss
+anyone on 1.4.1 or earlier, anyone who opted out and any failed download, but
+a snapshot taken late can push them either way. The labels say which:
+
+- **(approx)**: a snapshot at the start or end was over an hour late, so
+  check-ins landed in the wrong period. Every period before the job began
+  waiting for midnight (December 2026) has this.
+- **(partial)**: no snapshot from the period's first day, or a day whose
+  window isn't about 24 hours.
+- **(so far)**: still running.
+
+It can't show which version people are on: every install downloads the counter
+files from the newest release. npm's own download count is mostly bots and
+repeat `npx` fetches, so don't read it as users.
+
+The `stats` branch is written only by `.github/workflows/stats.yml`. GitHub
+starts scheduled runs hours late, so it's scheduled through the day: the first
+run to start after 19:00 UTC waits for 00:00 UTC, then takes the snapshot. Other
+scheduled runs skip a day that already has one, or take a late one if midnight
+was missed. To run it by hand: Actions → Usage stats → Run workflow. It appends
+GitHub's download count for every release file, and when it was taken, to
+`stats/downloads.csv`. `npm run usage` uses each date's snapshot taken closest
+to 00:00 UTC, so an extra manual run doesn't move the boundaries. Don't commit
+to that branch by hand, and don't merge it into main: it has no shared history
+with it.
+
+GitHub turns scheduled workflows off after 60 days without activity in the
+repository. If `npm run usage` warns that the newest snapshot is old, turn it
+back on under Actions → Usage stats.
 
 One-time setup: on npmjs.com, open the `garmin-mcp` package's settings and add
 a trusted publisher for GitHub Actions with this repository and the workflow

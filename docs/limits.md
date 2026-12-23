@@ -17,5 +17,8 @@
 - **Cycling VO2 max needs rides with power and heart rate.** Garmin only
   estimates it from rides recorded with a power meter (or a smart trainer) and
   a heart-rate sensor; rides from a bike computer without power have none.
-- **Rate limits unpublished.** Garmin hasn't published Personal API rate
-  limits. A 429 comes back as a clear tool error.
+- **Rate limits exist, but Garmin publishes no numbers**, and says they may
+  change. A 429 comes back as a clear tool error.
+- **Personal, non-commercial use only.** How your AI app handles your data,
+  including any training on it, is yours to check
+  ([Garmin's FAQ](https://developer.garmin.com/gc-developer-program/personal/personal-faq/)).

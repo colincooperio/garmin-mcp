@@ -36,7 +36,7 @@ class FakeKV implements KVLike {
 type Call = { url: string; auth: string };
 
 /** Fake Garmin: issues tokens, serves data, can be told to 401 a given token. */
-function fakeGarmin(opts: { tokenExp?: number; revoked?: Set<string>; tokenStatus?: number } = {}) {
+function fakeGarmin(opts: { tokenExp?: number; revoked?: Set<string>; tokenStatus?: number; tokenBody?: string } = {}) {
 	const calls: Call[] = [];
 	let n = 0;
 	const fetch = async (input: string | URL | Request, init?: RequestInit) => {
@@ -44,7 +44,7 @@ function fakeGarmin(opts: { tokenExp?: number; revoked?: Set<string>; tokenStatu
 		const auth = new Headers(init?.headers).get("Authorization") ?? "";
 		calls.push({ url, auth });
 		if (url.endsWith(TOKEN_PATH)) {
-			if (opts.tokenStatus) return new Response("nope", { status: opts.tokenStatus });
+			if (opts.tokenStatus) return new Response(opts.tokenBody ?? "nope", { status: opts.tokenStatus });
 			assert.match(auth, /^ApiKey /);
 			n++;
 			// Make each issued token distinct.
@@ -142,6 +142,24 @@ describe("GarminClient", () => {
 		const c = new GarminClient({ apiKey: "test-key", kv: new FakeKV(), fetch, now: () => NOW });
 		assert.deepEqual(await c.get("/a"), { ok: true });
 		assert.ok(cancelled, "unread 401 body was cancelled");
+	});
+
+	it("explains an empty HTTP 500 from the token endpoint, without retrying", async () => {
+		const g = fakeGarmin({ tokenStatus: 500, tokenBody: "" });
+		await assert.rejects(client(new FakeKV(), g).get("/a"), (err: unknown) => {
+			assert.ok(err instanceof GarminApiError);
+			assert.equal(err.status, 500);
+			assert.match(err.message, /some cloud IP addresses/);
+			assert.match(err.message, /new key won't help/);
+			assert.match(err.message, /locally/);
+			return true;
+		});
+		assert.equal(g.calls.length, 1);
+	});
+
+	it("reports an HTTP 500 with a body as it is", async () => {
+		const g = fakeGarmin({ tokenStatus: 500, tokenBody: "maintenance" });
+		await assert.rejects(client(new FakeKV(), g).get("/a"), /HTTP 500\): maintenance/);
 	});
 
 	it("gives an actionable error when the key itself is rejected", async () => {

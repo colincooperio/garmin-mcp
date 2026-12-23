@@ -290,6 +290,16 @@ export class GarminClient {
 					res.status,
 				);
 			}
+			// A bad key gets a 401. An empty 500 depends on the caller's IP address:
+			// https://forums.garmin.com/apps-software/mobile-apps-web/f/garmin-connect-web/449469/
+			if (res.status === 500 && !body.trim()) {
+				throw new GarminApiError(
+					"Garmin's token service failed with an empty HTTP 500. Since 4 December 2026 Garmin has been refusing " +
+						"token requests from some cloud IP addresses this way. A new key won't help. " +
+						"Try again later, or run garmin-mcp locally on your own computer.",
+					res.status,
+				);
+			}
 			throw new GarminApiError(
 				`Garmin token exchange failed (HTTP ${res.status}): ${body}`,
 				res.status,

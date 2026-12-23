@@ -17,7 +17,9 @@
  * What's been sent is remembered under garmin:usage:* (locally in the state
  * folder on disk, see file-kv.ts; in the cloud in KV, so every Worker instance
  * shares it). The marker is written before the download, so a failed download
- * is never retried for that period: the counts can only err low.
+ * is never retried for that period, which makes the counts err low. In the
+ * cloud they can also err a little high: KV takes up to a minute or so to
+ * show a new marker to instances elsewhere, so two may both send.
  *
  * Off whenever the update check is off. Shared by the Worker and the local
  * server, so no Node-only imports. Never blocks a tool call and never throws.

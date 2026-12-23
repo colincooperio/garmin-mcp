@@ -6,15 +6,19 @@ name: Usage stats
 # The counts are anonymous: GitHub only counts downloads of public files.
 # Only ever pushes to "stats"; never touches main.
 #
-# GitHub delays, and sometimes drops, scheduled runs, most of all near the top
-# of the hour. So it's scheduled off the hour, with a back-up run six hours
-# later; a scheduled run that finds today's (UTC) snapshot already recorded
-# does nothing. A manual run always records another snapshot; npm run usage
-# uses the latest one for each date.
+# The snapshot has to be taken right at 00:00 UTC. Installs check in on their
+# first use of each UTC day, week and month, so every hour it's late moves
+# check-ins into the previous period. GitHub starts scheduled runs hours late
+# (5 to 16, usually), so a schedule just after midnight can't do it. Instead,
+# runs are scheduled through the day; the first to start after 19:00 UTC waits
+# for midnight, then records. Runs that start earlier than that find today's
+# snapshot and do nothing, or record a late one if midnight was missed. A
+# manual run never waits and always records another snapshot; npm run usage
+# uses the one closest to 00:00 UTC for each date.
 on:
   schedule:
-    - cron: "17 0 * * *" # 00:17 UTC, just after each UTC day ends
-    - cron: "17 6 * * *" # back-up, in case that one is dropped
+    - cron: "17 11,13,15,17,19,21,23 * * *" # one of these should start between 19:00 and 24:00 UTC
+    - cron: "17 0,6 * * *" # back-up, in case none did
   workflow_dispatch:
 
 permissions:
@@ -27,7 +31,21 @@ concurrency:
 jobs:
   record:
     runs-on: ubuntu-latest
+    timeout-minutes: 330 # up to 5 hours' wait; GitHub's own limit is 6 hours
     steps:
+      - name: Wait for 00:00 UTC
+        if: github.event_name == 'schedule'
+        run: |
+          set -euo pipefail
+          now="$(date -u +%s)"
+          left=$(( 86400 - now % 86400 ))
+          if [ "$left" -le 18000 ]; then
+            echo "Waiting $left seconds for 00:00 UTC."
+            sleep "$left"
+          else
+            echo "More than 5 hours to 00:00 UTC; not waiting."
+          fi
+
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.repository.default_branch }}

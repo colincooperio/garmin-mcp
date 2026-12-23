@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // npm run usage: how many people use garmin-mcp, from GitHub's download counts.
 //
-// .github/workflows/stats.yml records, once a day shortly after 00:00 UTC, the
+// .github/workflows/stats.yml records, once a day at 00:00 UTC, the
 // download count of every file attached to every release, in
 // stats/downloads.csv on the "stats" branch. This fetches that branch and
 // works out, per install type (mcpb, npx, cloud) and in total:
@@ -19,7 +19,7 @@
 //
 // Counts are summed across all releases, because a new release mid-period
 // splits that period's downloads between two tags. A snapshot dated D is
-// normally taken just after 00:00 UTC, so it holds the counts up to the start
+// meant to be taken at 00:00 UTC, so it holds the counts up to the start
 // of UTC day D, and periods line up with the clients' UTC days, ISO weeks and
 // months. Each row says when it was taken (taken_at); rows from before that
 // column are dated by the commit that added them. When a date has several
@@ -27,10 +27,20 @@
 // closest to 00:00 UTC (normally the scheduled one); the very latest snapshot
 // is only the end point of the periods still running ("so far").
 //
-// A day whose window isn't about 24 hours (a manual mid-day run, a late
-// back-up run) is marked "(partial)". The running week and month count from
-// their earliest snapshot, "(so far)"; an ended one that has no snapshot from
-// its first morning is "(partial)". Only DAU/MAU needs a full month.
+// Installs check in on their first use of a period, so a late snapshot puts
+// many of a period's check-ins into the one before. A late start makes a
+// period's number too low; a late end makes it too high. So:
+//
+//   (approx)   a boundary snapshot was over an hour late: can be off either way
+//   (partial)  no snapshot from its first day, or a day whose window isn't
+//              about 24 hours
+//   (so far)   still running; "so far, approx" or "so far, partial" if it
+//              began with a late snapshot or none
+//
+// Every snapshot before the workflow began waiting for midnight (December
+// 2026) was late. Only DAU/MAU needs a full month.
+//
+// These are installs, not people: someone using two apps counts twice.
 //
 //   npm run usage                 # fetch origin/stats and print the report
 //   npm run usage -- --file x.csv # read a local CSV instead
@@ -46,8 +56,8 @@ const MCPB = "garmin-mcp.mcpb";
 const HOUR = 3600;
 /** A day's window counts as a full day within this many hours of 24. */
 const DAY_SLACK_HOURS = 3;
-/** A period's first snapshot counts as taken at its start up to this long after 00:00 UTC (the 06:17 back-up run, late). */
-const ON_TIME_HOURS = 7;
+/** A snapshot marks the start of its UTC day exactly enough up to this long after 00:00 UTC. */
+const ON_TIME_HOURS = 1;
 /** Warn when the newest snapshot is older than this. */
 const STALE_HOURS = 30;
 
@@ -64,6 +74,7 @@ export function mondayOf(date) {
 	const dow = new Date(`${date}T00:00:00Z`).getUTCDay();
 	return addDays(date, -((dow + 6) % 7));
 }
+const onTime = (snap) => snap.at - toSeconds(snap.date) <= ON_TIME_HOURS * HOUR;
 const firstOfMonth = (date) => `${date.slice(0, 7)}-01`;
 function nextMonth(first) {
 	const d = new Date(`${first}T00:00:00Z`);
@@ -159,11 +170,12 @@ function perType(kind, a, b) {
 
 /**
  * The snapshots bounding a week or month [start, end): its start is the
- * snapshot dated `start` when that was taken on time, else (a partial
- * period) the earliest one inside it; its end is the snapshot dated `end`,
- * or the newest snapshot of all while the period is still running.
- * status: "full", "partial" (ended, but no snapshot from its first morning)
- * or "so far" (still running). Undefined when there's nothing to show.
+ * snapshot dated `start`, else (a partial period) the earliest one inside
+ * it; its end is the snapshot dated `end`, or the newest snapshot of all
+ * while the period is still running.
+ * status: "full", "approx" (a boundary snapshot was late), "partial" (ended,
+ * but no snapshot from its first day), "so far", or "so far, approx" / "so far,
+ * partial" (still running). Undefined when there's nothing to show.
  */
 function span(snaps, dates, start, end, latest, newest) {
 	const first = dates.find((d) => d >= start && d < end);
@@ -172,8 +184,9 @@ function span(snaps, dates, start, end, latest, newest) {
 	const running = end > latest;
 	const b = running ? newest : snaps.get(end);
 	if (running && a === b) return undefined; // only today's snapshot: nothing yet
-	const onTime = first === start && a.at - toSeconds(start) <= ON_TIME_HOURS * HOUR;
-	return { a, b, status: running ? "so far" : onTime ? "full" : "partial" };
+	const exactStart = first === start && onTime(a);
+	if (running) return { a, b, status: first !== start ? "so far, partial" : exactStart ? "so far" : "so far, approx" };
+	return { a, b, status: first !== start ? "partial" : exactStart && (!b || onTime(b)) ? "full" : "approx" };
 }
 
 /**
@@ -205,7 +218,8 @@ export function buildReport(rows, { days = 14, weeks = 8, now = Date.now() / 100
 		const b = snaps.get(addDays(day, 1));
 		const hours = a && b ? (b.at - a.at) / HOUR : undefined;
 		const partial = hours !== undefined && Math.abs(hours - 24) > DAY_SLACK_HOURS;
-		daily.push({ period: day, status: partial ? "partial" : "full", hours, values: dayValues(a, b) });
+		const late = a && b && !(onTime(a) && onTime(b));
+		daily.push({ period: day, status: partial ? "partial" : late ? "approx" : "full", hours, values: dayValues(a, b) });
 	}
 
 	// WAU and .mcpb downloads per ISO week.
@@ -260,16 +274,16 @@ export function buildReport(rows, { days = 14, weeks = 8, now = Date.now() / 100
 		}
 	}
 
-	// The summary: the latest full period, else the running ("so far") or partial one, labelled.
+	// The summary: the latest ended period (full, or approx and labelled so), else the running or partial one, labelled.
 	const pick = (list, fallback) => {
 		const known = list.filter((p) => p.values);
-		const p = known.filter((x) => x.status === "full").at(-1) ?? known.filter((x) => fallback.includes(x.status)).at(-1);
+		const p = known.filter((x) => x.status === "full" || x.status === "approx").at(-1) ?? known.filter((x) => fallback.includes(x.status)).at(-1);
 		return p ? { value: p.values.total, label: p.status === "full" ? undefined : p.status } : { value: undefined };
 	};
 	// DAU only once daily-* has a full month behind it; update checks never.
 	const dau = dailyMonths.length ? pick(daily, ["partial"]) : { value: undefined };
-	const wau = pick(weekly, ["so far"]);
-	const mau = pick(monthly, ["so far"]);
+	const wau = pick(weekly, ["so far", "so far, approx", "so far, partial"]);
+	const mau = pick(monthly, ["so far", "so far, approx", "so far, partial"]);
 	const lastCounts = newest.counts;
 	const summary = {
 		mcpbDownloads: total(lastCounts, (a) => a === MCPB),
@@ -297,7 +311,7 @@ export function summaryLine(s) {
 	return (
 		`garmin-mcp: Claude Desktop extension downloaded ${show(s.mcpbDownloads)} times; ` +
 		`at least ${show(s.installs)} installs since 1.4.2; ` +
-		`at least ${s.dau === undefined ? "" : `${show(s.dau)} daily${tag(l.dau)}, `}${show(s.wau)} weekly${tag(l.wau)} and ${show(s.mau)} monthly${tag(l.mau)} active users.`
+		`${s.dau === undefined ? "" : `${show(s.dau)} daily${tag(l.dau)}, `}${show(s.wau)} weekly${tag(l.wau)} and ${show(s.mau)} monthly${tag(l.mau)} active installs.`
 	);
 }
 
@@ -319,7 +333,10 @@ export function formatReport(r) {
 			"",
 		);
 	}
-	out.push(`Baseline ${r.first}; data to ${r.latest} (snapshots shortly after 00:00 UTC; summed across releases).`, "");
+	out.push(`Baseline ${r.first}; data to ${r.latest} (summed across releases).`, "");
+	if ([...r.daily, ...r.weekly, ...r.monthly].some((p) => p.status.includes("approx"))) {
+		out.push("approx = a snapshot was over an hour late, so check-ins landed in the wrong period: the number can be too high or too low.", "");
+	}
 	const dailyTitle =
 		r.dailySource === "daily"
 			? "Daily active (daily-*.json per day"

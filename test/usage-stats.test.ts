@@ -85,16 +85,16 @@ describe("npm run usage", () => {
 	it("MAU so far for the running month; DAU/MAU n/a until a full month is in the data", () => {
 		assert.deepEqual(
 			report.monthly.map((m: any) => [m.period, m.status, m.values]),
-			[["2026-11", "so far", { mcpb: 0, npx: 0, cloud: 0, total: 0 }]],
+			[["2026-11", "so far, partial", { mcpb: 0, npx: 0, cloud: 0, total: 0 }]],
 		);
 		assert.equal(report.ratio, undefined);
 	});
 
 	it("summary line: totals across releases, latest full week, the month so far; no DAU from update checks", () => {
-		assert.deepEqual(report.summary, { mcpbDownloads: 223, installs: 37, dau: undefined, wau: 65, mau: 0, labels: { mau: "so far" } });
+		assert.deepEqual(report.summary, { mcpbDownloads: 223, installs: 37, dau: undefined, wau: 65, mau: 0, labels: { mau: "so far, partial" } });
 		assert.equal(
 			summaryLine(report.summary),
-			"garmin-mcp: Claude Desktop extension downloaded 223 times; at least 37 installs since 1.4.2; at least 65 weekly and 0 monthly (so far) active users.",
+			"garmin-mcp: Claude Desktop extension downloaded 223 times; at least 37 installs since 1.4.2; 65 weekly and 0 monthly (so far, partial) active installs.",
 		);
 		const text = formatReport(report);
 		assert.match(text, /^2026-W48 \(so far\)/m);
@@ -124,7 +124,7 @@ describe("npm run usage", () => {
 		assert.equal(r.daily.at(-1).values.cloud, 2, "daily-*, not the update checks");
 		assert.equal(r.summary.mau, 10);
 		assert.equal(r.summary.dau, 2);
-		assert.match(summaryLine(r.summary), /at least 2 daily, /);
+		assert.match(summaryLine(r.summary), /; 2 daily, /);
 		assert.equal(r.ratio.period, "2026-11");
 		assert.equal(r.ratio.days, 30);
 		assert.equal(r.ratio.values.cloud, 0.2);
@@ -217,8 +217,8 @@ describe("npm run usage: snapshots at real times", () => {
 				["2026-11-17", "partial", 10.2, 4, 3, 7], // the manual 14:05 baseline
 				["2026-11-18", "full", 24.1, 6, 5, 11], // to the 00:21 scheduled run; the 09:30 manual one is ignored
 				["2026-11-19", "full", 24, 6 + 3, 4 + 2, 15], // v1.4.3 is new: +3 npx, +2 mcpb
-				["2026-11-20", "full", 24.7, 9, 6, 15],
-				["2026-11-21", "full", 23.3, 10, 7, 17],
+				["2026-11-20", "approx", 24.7, 9, 6, 15],
+				["2026-11-21", "approx", 23.3, 10, 7, 17],
 				["2026-11-22", "full", 24, 9, 6, 15],
 				["2026-11-23", "full", 24.4, 9, 6, 15],
 			],
@@ -240,7 +240,7 @@ describe("npm run usage: snapshots at real times", () => {
 				["2026-W48", "so far", 2],
 			],
 		);
-		assert.deepEqual(report.monthly, [{ period: "2026-11", status: "so far", values: { mcpb: 0, npx: 64 - 60 + 6, cloud: 0, total: 10 } }]);
+		assert.deepEqual(report.monthly, [{ period: "2026-11", status: "so far, partial", values: { mcpb: 0, npx: 64 - 60 + 6, cloud: 0, total: 10 } }]);
 		assert.equal(report.ratio, undefined, "DAU/MAU needs a full month");
 	});
 
@@ -251,11 +251,11 @@ describe("npm run usage: snapshots at real times", () => {
 			dau: undefined,
 			wau: 6,
 			mau: 10,
-			labels: { wau: "so far", mau: "so far" },
+			labels: { wau: "so far", mau: "so far, partial" },
 		});
 		assert.equal(
 			summaryLine(report.summary),
-			"garmin-mcp: Claude Desktop extension downloaded 217 times; at least 24 installs since 1.4.2; at least 6 weekly (so far) and 10 monthly (so far) active users.",
+			"garmin-mcp: Claude Desktop extension downloaded 217 times; at least 24 installs since 1.4.2; 6 weekly (so far) and 10 monthly (so far, partial) active installs.",
 		);
 	});
 
@@ -274,17 +274,32 @@ describe("npm run usage: snapshots at real times", () => {
 		assert.equal(r.daily.at(-1).status, "partial");
 		assert.equal(r.daily.at(-1).values.total, 7);
 		assert.equal(r.summary.dau, undefined);
-		assert.match(summaryLine(r.summary), /at least 2 weekly \(so far\) and 1 monthly \(so far\) active users\.$/);
+		assert.match(summaryLine(r.summary), /; 2 weekly \(so far, partial\) and 1 monthly \(so far, partial\) active installs\.$/);
+	});
+
+	it("late snapshots: periods with one at either end are approx, and the summary says so", () => {
+		const snap = (when: string, n: number) => `${when.slice(0, 10)},v2.0.0,weekly-cloud.json,${n},${when}`;
+		const r = buildReport(
+			parseCsv(["2026-11-30T00:00:05Z", "2026-12-07T05:00:00Z", "2026-12-14T00:00:04Z", "2026-12-21T00:00:04Z", "2026-12-28T06:00:00Z", "2026-12-29T00:00:03Z"].map((w, i) => snap(w, i * 10)).join("\n")),
+			{ now: at("2026-12-29T01:00:00Z") },
+		);
+		assert.deepEqual(
+			r.weekly.map((w: any) => [w.period, w.status]),
+			[["2026-W49", "approx"], ["2026-W50", "approx"], ["2026-W51", "full"], ["2026-W52", "approx"], ["2026-W53", "so far, approx"]],
+		);
+		assert.equal(r.daily.at(-1).status, "partial", "18 hours");
+		assert.match(formatReport(r), /^approx = a snapshot was over an hour late/m);
+		assert.match(summaryLine(r.summary), /; 10 weekly \(approx\) and /);
 	});
 
 	it("the header, and a warning when the newest snapshot is more than 30 hours old", () => {
 		const text = formatReport(report);
-		assert.match(text, /^Baseline 2026-11-17; data to 2026-11-24 \(snapshots shortly after 00:00 UTC; summed across releases\)\.$/m);
+		assert.match(text, /^Baseline 2026-11-17; data to 2026-11-24 \(summed across releases\)\.$/m);
 		assert.doesNotMatch(text, /Warning/);
 		assert.match(text, /^2026-11-17 \(partial\)/m);
 		assert.match(text, /^2026-11-18  /m, "not partial");
 		assert.match(text, /^2026-W47 \(partial\)/m);
-		assert.match(text, /^2026-11 \(so far\)/m);
+		assert.match(text, /^2026-11 \(so far, partial\)/m);
 
 		const stale = formatReport(buildReport(parseCsv(csv), { now: at("2026-11-25T12:00:00Z") }));
 		assert.ok(
@@ -322,9 +337,9 @@ describe("npm run usage: snapshots at real times", () => {
 describe("stats workflow", () => {
 	const stats = readText(new URL("../.github/workflows/stats.yml", import.meta.url));
 
-	it("runs daily at 00:17 UTC with a 06:17 back-up, and by hand; may only write contents, and only pushes the stats branch", () => {
+	it("runs through the day so one can wait for 00:00 UTC, with back-ups, and by hand; may only write contents, and only pushes the stats branch", () => {
 		const crons = [...stats.matchAll(/cron: "([^"]+)"/g)].map((m) => m[1]);
-		assert.deepEqual(crons, ["17 0 * * *", "17 6 * * *"]);
+		assert.deepEqual(crons, ["17 11,13,15,17,19,21,23 * * *", "17 0,6 * * *"]);
 		assert.match(stats, /workflow_dispatch:/);
 		assert.match(stats, /permissions:\n {2}contents: write # push to the stats branch\n\n/);
 		const pushes = stats.match(/git push .*/g);
@@ -335,6 +350,20 @@ describe("stats workflow", () => {
 	// The step runs on ubuntu-latest, so its script isn't tested on Windows, where
 	// "bash" may be missing or be WSL without a distro.
 	const skip = isWindows && "a bash script for ubuntu-latest";
+
+	it("a scheduled run waits for 00:00 UTC, before counting, only when it's at most 5 hours away", { skip }, () => {
+		const wait = stats.slice(stats.indexOf("- name: Wait for 00:00 UTC"), stats.indexOf("- uses: actions/checkout"));
+		assert.match(wait, /if: github\.event_name == 'schedule'/);
+		assert.ok(stats.indexOf("- name: Wait for") < stats.indexOf("- name: Fetch download counts"));
+		const body = wait.slice(wait.indexOf("run: |") + "run: |".length).replace(/^ {10}/gm, "");
+		/** The step's output at a given UTC time, with date and sleep faked. */
+		const run = (iso: string) => execFileSync("bash", ["-c", `date() { echo ${Date.parse(iso) / 1000}; }; sleep() { echo "slept $1"; }\n${body}`], { encoding: "utf8" });
+		assert.match(run("2026-12-31T23:59:30Z"), /slept 30\n/);
+		assert.match(run("2026-12-31T19:00:00Z"), /slept 18000\n/);
+		assert.doesNotMatch(run("2026-12-31T18:59:59Z"), /slept/);
+		assert.doesNotMatch(run("2027-01-01T00:00:00Z"), /slept/);
+		assert.match(stats, /timeout-minutes: 330/);
+	});
 
 	/** The "Append them" step's script, run against a scratch origin as each event would. */
 	const script = (() => {

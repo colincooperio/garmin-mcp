@@ -28,33 +28,54 @@
   <img src="https://raw.githubusercontent.com/colincooperio/garmin-mcp/main/docs/images/ready-to-train.gif" width="720" alt="A chat with Claude. Question: Am I ready to train hard today? Answer: Yes, today's a good day to go hard, with sleep, HRV, resting heart rate and training load to back it up.">
 </p>
 
-Your Garmin records years of sleep, recovery and training, then leaves you to
-make sense of the charts. Garmin MCP lets your AI assistant read that data and
-tell you what it means.
+Your Garmin records years of sleep, recovery and training, then shows
+everyone the same generic charts. Garmin MCP lets your AI assistant read that data
+and tell you what it means for you.
 
-- **Answers, not more charts.** Ask in plain English, or any other language.
-- **No password.** It uses Garmin's official API, with a key you can revoke at any time.
-- **Read-only.** It can't change anything in your Garmin account.
+- **Answers, not generic information.** Ask in plain English, or any other language.
+- **Sees the whole picture.** It links your sleep, recovery, training and cycle, across years of history.
+- **Custom visuals when they help.** Your AI app can draw one for your exact question.
 - **Any sport Garmin tracks.** Running, cycling, swimming, strength and the rest.
+- **Use the AI you like.** Claude, ChatGPT, Gemini CLI, Cursor and more, on your computer or phone.
+- **Private and read-only.** No middleman stores your data, there's no password to share, and it can't change anything in Garmin.
 - **Free and open source.** It works with the AI subscription you already have.
 
 ## What you can ask
 
-### What could I run a 10k in?
+### How does a bad night's sleep affect my performance?
 
-It finds your fastest efforts and estimates your race times from them.
+It looks across your sports for what affects you personally, and says so when
+there isn't enough data to be sure.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/colincooperio/garmin-mcp/main/docs/images/race-estimate.gif" width="720" alt="A chat with Claude. Question: What could I run a 10k in? Answer: About 46:55, going by your recent 5k.">
+  <img src="https://raw.githubusercontent.com/colincooperio/garmin-mcp/main/docs/images/sleep-and-performance.gif" width="720" alt="A chat with Claude. Question: How does a bad night's sleep affect my performance? Answer: It hits you hardest in the gym, with running, cycling and strength compared after your worst and best nights.">
 </p>
 
-### Does a bad night's sleep slow my running?
+### How much faster have I got, and what could I run a 10k in now?
 
-It looks for what affects you personally, and says so when there isn't enough
-data to be sure.
+It goes back through your history, charts your progress, then estimates what you
+could do today.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/colincooperio/garmin-mcp/main/docs/images/sleep-and-running.gif" width="720" alt="A chat with Claude. Question: Does a bad night's sleep slow my running? Answer: A little, yes. At the same heart rate, you run slower after your worst nights than after your best.">
+  <img src="https://raw.githubusercontent.com/colincooperio/garmin-mcp/main/docs/images/running-progress.gif" width="720" alt="A chat with Claude. Question: How much faster have I got, and what could I run a 10k in now? Answer: You've taken 2:40 off your 5k in two years, with a line chart of the best 5k each quarter climbing from 25:10 to 22:30, and about 46:55 looks realistic for 10k.">
+</p>
+
+### Plan my runs around my calendar this week
+
+It uses your recent training to set the right amount, and your calendar to find
+the time. You need your calendar connected to your AI app too.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/colincooperio/garmin-mcp/main/docs/images/week-plan.gif" width="720" alt="A chat with Claude. Request: Plan my runs around my calendar this week. Answer: Four runs, 33 km, all clear of your plans, with a week's calendar showing meetings in grey and an interval session, two easy runs and a long run in teal.">
+</p>
+
+### How does my menstrual cycle affect my sleep and recovery?
+
+It compares each phase of your cycle and tells you how often the pattern really
+holds. You need cycle tracking turned on in Garmin Connect.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/colincooperio/garmin-mcp/main/docs/images/menstrual-cycle.gif" width="720" alt="A chat with Claude. Question: How does my menstrual cycle affect my sleep and recovery? Answer: You recover less well in the second half of your cycle, with HRV, resting heart rate, sleep and stress compared over six cycles.">
 </p>
 
 <p align="center"><sub>Simulated chats, with sample data.</sub></p>
@@ -68,44 +89,59 @@ data to be sure.
 | **Running** | _"Give me my km splits for Sunday's race. Did I negative split?"_<br>_"What are my 5k and 10k PBs this year?"_ |
 | **Cycling** | _"What was my best 20-minute power on Sunday's ride?"_ |
 | **Strength** | _"Is my bench press going up?"_ |
-| **Menstrual cycle** | _"How does my cycle affect my sleep and HRV?"_ |
+| **Menstrual cycle** | _"Does my running change across my cycle?"_ |
 
 See [everything it can do](docs/tools.md).
 
 ## Get started
 
-**1. Get your Garmin key.** Go to
+### 1. Get your Garmin API key
+
+Go to
 [Garmin Connect → Personal API Token](https://connect.garmin.com/app/settings/personalApiToken),
 choose Create Key, pick 1 year and copy it. Garmin shows it only once.
 
-**2. Connect your AI app.**
+### 2. Connect your AI app
 
-| You use | What to do | Takes |
-| --- | --- | --- |
-| **Claude Desktop** | [Download the extension](https://github.com/colincooperio/garmin-mcp/releases/latest/download/garmin-mcp.mcpb), double-click it and paste your key | About 1 minute |
-| **Claude Code** | Run the command below | About 1 minute |
-| **Cursor, VS Code, Codex or Gemini CLI** | [Add a few lines to its settings](docs/local.md) | About 1 minute |
-| **ChatGPT, Claude on the web, or your phone** | [Set up your own cloud copy](docs/cloud.md), free on Cloudflare | About 10 minutes |
+#### <img src="https://raw.githubusercontent.com/colincooperio/garmin-mcp/main/docs/images/apps/claude.png" width="28" align="top" alt=""> Claude Desktop
+
+<a href="https://github.com/colincooperio/garmin-mcp/releases/latest/download/garmin-mcp.mcpb"><img src="https://raw.githubusercontent.com/colincooperio/garmin-mcp/main/docs/images/add-to-claude-desktop.png" width="290" alt="Add to Claude Desktop: download the extension"></a>
+
+Download the extension, double-click it to install, and paste in your Garmin API key. Takes about 1 minute.
+
+#### <img src="https://raw.githubusercontent.com/colincooperio/garmin-mcp/main/docs/images/apps/claude-code.png" width="28" align="top" alt=""> Claude Code
+
+Copy this into your terminal, with your Garmin API key in place of `<your key>`. Takes about 1 minute.
 
 ```sh
 claude mcp add garmin --env GARMIN_API_KEY=<your key> -- npx -y garmin-mcp@latest
 ```
 
+#### Other apps
+
+| You use | What to do | Takes |
+| --- | --- | --- |
+| <img src="https://raw.githubusercontent.com/colincooperio/garmin-mcp/main/docs/images/apps/cursor.png" width="22" align="top" alt=""> Cursor<br><img src="https://raw.githubusercontent.com/colincooperio/garmin-mcp/main/docs/images/apps/vscode.png" width="22" align="top" alt=""> VS Code<br><img src="https://raw.githubusercontent.com/colincooperio/garmin-mcp/main/docs/images/apps/openai.png" width="22" align="top" alt=""> Codex<br><img src="https://raw.githubusercontent.com/colincooperio/garmin-mcp/main/docs/images/apps/gemini.png" width="22" align="top" alt=""> Gemini CLI | [Add a few lines to its settings](docs/local.md) | About 1 minute |
+| <img src="https://raw.githubusercontent.com/colincooperio/garmin-mcp/main/docs/images/apps/openai.png" width="22" align="top" alt=""> ChatGPT<br><img src="https://raw.githubusercontent.com/colincooperio/garmin-mcp/main/docs/images/apps/claude.png" width="22" align="top" alt=""> Claude on the web or your phone | [Set up your own cloud copy](docs/cloud.md), free on Cloudflare | About 10 minutes |
+
 Everything except the Claude Desktop extension needs
 [Node](https://nodejs.org) 22 or newer.
 
-**3. Ask it something.** Try _"Am I ready to train today?"_
+### 3. Ask it something
+
+Try _"Am I ready to train today?"_
 
 Not sure which to pick? See [Local or cloud?](docs/local-or-cloud.md)
 
 ## On your phone, straight after a workout
 
-With the cloud version, it works wherever your AI app does. Here it is
-answering a real question in Claude on a phone:
+With the cloud version, it works wherever your AI app does.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/colincooperio/garmin-mcp/main/docs/demo.gif" width="300" alt="Claude on a phone answering 'how quickly could I run a 10k in April?' from Garmin running data">
+  <img src="https://raw.githubusercontent.com/colincooperio/garmin-mcp/main/docs/images/phone.gif" width="720" alt="Claude on a phone. Question: Based on my running data, if I kept training, how quickly could I run a 10k race in April? Answer: Realistic April target, about 44 minutes, with the runs it's based on and what would get you there.">
 </p>
+
+<p align="center"><sub>Simulated chat, with sample data.</sub></p>
 
 ## Private by design
 
