@@ -2,7 +2,7 @@
 	"manifest_version": "0.3",
 	"name": "garmin-mcp",
 	"display_name": "Garmin MCP",
-	"version": "2.0.0",
+	"version": "2.1.0",
 	"description": "Ask Claude about your Garmin training, sleep and recovery. Uses Garmin's official Personal API: no password, read-only.",
 	"long_description": "Ask Claude about your training, sleep and recovery, using your own Garmin data. It gives Claude read-only access to your Garmin Connect data through Garmin's official Personal API, using an API key you can revoke at any time instead of your Garmin password, and data goes straight from Garmin to your computer. To get a key, open Garmin Connect > Settings > Personal API Token and create one. Not affiliated with or endorsed by Garmin; \"Garmin\" and \"Garmin Connect\" are trademarks of Garmin Ltd. or its subsidiaries.",
 	"author": {
@@ -50,7 +50,7 @@
 		{ "name": "get_readiness", "description": "Best first call for 'how recovered am I', 'should I train hard today', 'how did I sleep last night'." },
 		{ "name": "summarize_wellness", "description": "Best tool for wellness trends over weeks or months ('has my sleep improved', 'resting HR trend this year', 'stress lately')." },
 		{ "name": "get_wellness_days", "description": "Day-by-day wellness data over a range, up to 4 metrics per call: daily summary, sleep, HRV, Body Battery, stress, steps, hydration or wellness activities." },
-		{ "name": "get_wellness_day", "description": "One day's wellness detail: a night's sleep or HRV readings, heart rate (with a full-resolution window), SpO2, food log or menstrual cycle tracking." },
+		{ "name": "get_wellness_detail", "description": "One day's wellness detail: a night's sleep or HRV readings, heart rate (with a full-resolution window), SpO2, food log or menstrual cycle tracking." },
 		{ "name": "get_profile", "description": "User profile settings (units, measurement system, birth year, etc.) and heart-rate zones." },
 		{ "name": "get_fitness", "description": "Garmin's daily VO2 max (running/walking and cycling) over a range, with the trend, plus fitness age." },
 		{ "name": "get_weight", "description": "Weight and body composition measurements over a range, from a Garmin smart scale or entered manually in Garmin Connect, plus the weight goal in effect." },

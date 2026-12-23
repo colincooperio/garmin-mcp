@@ -563,7 +563,7 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 					.join("\n") +
 				`\nUp to ${MAX_RANGE_DAYS} days per call: pass a period or start_date/end_date. ` +
 				"detail='full' returns Garmin's raw records for daily, sleep and body_battery. One metric failing doesn't fail the call: it's listed in unavailable. " +
-				"For one night or intraday readings use get_wellness_day; for averages over weeks or months use summarize_wellness; for VO2 max use get_fitness.",
+				"For one night or intraday readings use get_wellness_detail; for averages over weeks or months use summarize_wellness; for VO2 max use get_fitness.",
 			inputSchema: range.extend({
 				metrics: z.array(z.enum(WELLNESS_METRIC_NAMES)).min(1).max(4).describe("Which metrics to return, 1 to 4."),
 				detail: detailParam,
@@ -614,7 +614,7 @@ export function registerGarminTools(server: McpServer, garmin: () => GarminClien
 		nutrition: { path: (d) => ({ path: `/nutrition-service/food/logs/${d}`, params: { includeMedia: "false" } }) },
 	};
 	server.registerTool(
-		"get_wellness_day",
+		"get_wellness_detail",
 		{
 			title: "Wellness detail (one day)",
 			description:

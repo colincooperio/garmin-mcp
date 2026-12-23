@@ -222,7 +222,7 @@ const CASES: Case[] = [
 	{
 		old: "get_sleep",
 		oldArgs: DAY,
-		tool: "get_wellness_day",
+		tool: "get_wellness_detail",
 		args: { ...DAY, metric: "sleep" },
 		requests: [q("/sleep-service/sleep/dailySleep", { date: D })],
 		replies: { "/sleep-service/sleep/dailySleep": SLEEP_NIGHT },
@@ -232,7 +232,7 @@ const CASES: Case[] = [
 	{
 		old: "get_hrv",
 		oldArgs: DAY,
-		tool: "get_wellness_day",
+		tool: "get_wellness_detail",
 		args: { ...DAY, metric: "hrv" },
 		requests: [`/hrv-service/hrv/${D}`],
 		replies: { "/hrv-service/hrv/": HRV_NIGHT },
@@ -242,7 +242,7 @@ const CASES: Case[] = [
 	{
 		old: "get_heart_rate",
 		oldArgs: { ...DAY, from: "01:00", to: "09:00" },
-		tool: "get_wellness_day",
+		tool: "get_wellness_detail",
 		args: { ...DAY, metric: "heart_rate", from: "01:00", to: "09:00" },
 		requests: [q("/wellness-service/wellness/dailyHeartRate", { date: D })],
 		replies: { "/wellness-service/wellness/dailyHeartRate": HEART_RATE },
@@ -252,7 +252,7 @@ const CASES: Case[] = [
 	{
 		old: "get_spo2",
 		oldArgs: DAY,
-		tool: "get_wellness_day",
+		tool: "get_wellness_detail",
 		args: { ...DAY, metric: "spo2" },
 		requests: [`/wellness-service/wellness/daily/spo2acclimation/${D}`],
 		replies: { "/wellness-service/wellness/daily/spo2acclimation/": SPO2 },
@@ -262,7 +262,7 @@ const CASES: Case[] = [
 	{
 		old: "get_nutrition",
 		oldArgs: DAY,
-		tool: "get_wellness_day",
+		tool: "get_wellness_detail",
 		args: { ...DAY, metric: "nutrition" },
 		requests: [q(`/nutrition-service/food/logs/${D}`, { includeMedia: "false" })],
 		replies: { "/nutrition-service/food/logs/": NUTRITION },
@@ -272,7 +272,7 @@ const CASES: Case[] = [
 	{
 		old: "get_menstrual_cycle",
 		oldArgs: DAY,
-		tool: "get_wellness_day",
+		tool: "get_wellness_detail",
 		args: { ...DAY, metric: "menstrual_cycle" },
 		requests: [`/periodichealth-service/menstrualcycle/summary/${D}`, q(`/periodichealth-service/menstrualcycle/dayview/${D}`, { reducedResponse: "true" })],
 		replies: { "/periodichealth-service/menstrualcycle/summary/": CYCLE_SUMMARY, "/periodichealth-service/menstrualcycle/dayview/": CYCLE_DAYVIEW },
@@ -492,16 +492,16 @@ describe("the new tools' own rules", () => {
 		assert.deepEqual(out.sleep, asServed([SLEEP_NIGHT]));
 	});
 
-	it("get_wellness_day: from/to only with heart_rate, and heart_rate's window still checked", async () => {
+	it("get_wellness_detail: from/to only with heart_rate, and heart_rate's window still checked", async () => {
 		await assert.rejects(
-			callGarminTool("get_wellness_day", () => assert.fail("no request expected"), { ...DAY, metric: "sleep", from: "01:00" }),
+			callGarminTool("get_wellness_detail", () => assert.fail("no request expected"), { ...DAY, metric: "sleep", from: "01:00" }),
 			/from\/to only apply to metric 'heart_rate'; leave them out for sleep\./,
 		);
 		await assert.rejects(
-			callGarminTool("get_wellness_day", () => Response.json(HEART_RATE), { ...DAY, metric: "heart_rate", from: "09:00", to: "01:00" }),
+			callGarminTool("get_wellness_detail", () => Response.json(HEART_RATE), { ...DAY, metric: "heart_rate", from: "09:00", to: "01:00" }),
 			/'from' is after 'to'\. For an overnight window, call once per date\./,
 		);
-		const full = await callGarminTool("get_wellness_day", () => Response.json(HEART_RATE), { ...DAY, metric: "heart_rate", detail: "full" });
+		const full = await callGarminTool("get_wellness_detail", () => Response.json(HEART_RATE), { ...DAY, metric: "heart_rate", detail: "full" });
 		assert.deepEqual(full, asServed(HEART_RATE));
 	});
 

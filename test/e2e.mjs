@@ -342,7 +342,7 @@ try {
 		const { json } = await mcp(accessToken, "tools/list", {}, session);
 		const tools = json.result.tools;
 		const names = tools.map((t) => t.name);
-		for (const n of ["get_wellness_days", "get_wellness_day", "get_weight", "get_fitness", "search_activities", "get_activity", "summarize_activities", "get_readiness", "summarize_wellness", "get_activity_analysis"]) {
+		for (const n of ["get_wellness_days", "get_wellness_detail", "get_weight", "get_fitness", "search_activities", "get_activity", "summarize_activities", "get_readiness", "summarize_wellness", "get_activity_analysis"]) {
 			assert.ok(names.includes(n), `missing ${n}`);
 		}
 		assert.ok(!names.includes("garmin_get"), "no raw-path tool: Claude must not guess endpoints");
