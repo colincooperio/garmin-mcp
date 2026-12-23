@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        garmin-mcp can only use what Garmin's Personal API provides. That API doesn't include training status, VO2 max history, personal records, sending workouts to the watch or golf data, so those can't be added. See [Known limits](https://github.com/colincooperio/garmin-mcp#known-limits) in the README.
+        garmin-mcp can only use what Garmin's Personal API provides. That API doesn't include training status, Garmin's official personal records, sending workouts to the watch or golf scorecards, so those can't be added. See [Known limits](https://github.com/colincooperio/garmin-mcp/blob/main/docs/limits.md).
 
   - type: textarea
     id: question
